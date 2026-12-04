@@ -50,24 +50,44 @@ const j = async (q) => (await fetch(API + q, { headers: H })).json();
 /** Пари без лінії — те, заради чого все це. Формат важить: у BO3 та сама
     перевага по карті дає більшу перевагу в серії. */
 const WANT = [
-  ["fut", "hundredthieves", "BO1"],
-  ["mibr", "imperial", "BO1"],
-  ["natus", "astralis", "BO1"],
+  ["furia", "onewin", "BO3"],
 ];
 /** Чужа лінія на них, якщо є. Перемагає модель: ринок знає більше. */
-const FOREIGN = {
-  "fut|hundredthieves": [1.45, 2.68],
-  "mibr|imperial": [1.46, 2.63],
-  "natus|astralis": [1.21, 4.24],
-};
-/** Лінії, яких ще немає в базі, — щоб калібрування бачило і їх теж. */
+const FOREIGN = {};
+/** Лінії, яких ще немає в базі, — щоб калібрування бачило і їх теж.
+ *
+ *  Перший тур стадії 3: сім пар із восьми контора виставила сама, і всі сім
+ *  стоять тут, бо питань на них ще немає — а саме вони найцінніші для
+ *  калібрування, бо це та сама сітка й той самий день, що й пара, яку треба
+ *  оцінити. Вісьма — Aurora — 1win — лінії не має ні в кого, вона й у `WANT`. */
 const EXTRA = {
-  "onewin-vs-mongolz": [2.30, 1.61],
-  "nemiga-vs-lynn": [1.36, 3.10],
-  "g2-vs-nip": [1.76, 2.05],
-  "liquid-vs-eternalfire": [1.78, 2.05],
-  "flyquest-vs-parivision": [2.67, 1.47],
+  "mouz-vs-nemiga": [1.32, 3.33],
+  "g2-vs-legacy": [1.56, 2.43],
+  "natus-vs-vitality": [2.57, 1.50],
+  "falcons-vs-nip": [1.42, 2.86],
+  "fut-vs-spirit-s3r3": [2.17, 1.68],
+  "astralis-vs-betboom": [2.25, 1.64],
+  "aurora-vs-hundredthieves": [1.80, 2.00],
 };
+
+/* Тури, чию лінію порахував цей самий скрипт, а не виставив букмекер.
+   Список тут, а не в базі, і це не лінь: перша версія мітила варіанти полем
+   `src: "model"` прямо в `options`, і воно прожило рівно до першої ставки.
+   `bump_live_odds` (0064) перезбирає кожен варіант через `jsonb_build_object`
+   рівно з п'яти полів — id, label, reward, open, odds, — і все зайве мовчки
+   зникає. Мітка, яку стирає звичайна робота сайту, гірша за її відсутність:
+   вона створює враження захисту, якого немає. Тут її не зітре ніщо.
+
+   Додавати сюди новий тур треба щоразу, коли `*-odds.mjs` відкриває питання
+   з модельною ціною. */
+/* Тури s2r3 і s2r4 — префіксом: там модель порахувала всі пари до одної.
+   А в першому турі стадії 3 букмекер виставив сім пар із восьми, і префікс
+   `q-major-s3r1-` викинув би з калібрування сім справжніх ринкових ліній
+   разом з однією нашою. Тому тут повний id, а не префікс туру. */
+const MODEL_PRICED = [
+  "q-major-s2r3-", "q-major-s2r4-",
+  "q-major-s3r1-aurora", "q-major-s3r2-falcons", "q-major-s3r3-furia",
+];
 
 const proj = await j("major_projection?select=slug,vrs");
 const PTS = new Map(proj.filter((r) => r.slug).map((r) => [r.slug, r.vrs]));
@@ -76,7 +96,7 @@ const PTS = new Map(proj.filter((r) => r.slug).map((r) => [r.slug, r.vrs]));
    саме `open`, а не поточні: поточні рухає гра, що вже йде, і матч, у якому
    хтось веде 10:3, сказав би про силу команд не те, що було відомо до
    початку. */
-const qs = await j("questions?select=match_id,options&id=like.q-major-*");
+const qs = await j("questions?select=id,match_id,options&id=like.q-major-*");
 const ms = await j(`matches?select=id,team_a,team_b,format&tournament_slug=eq.pgl-major-singapore-2026`);
 const BY = new Map(ms.map((m) => [m.id, m]));
 
@@ -121,11 +141,20 @@ const add = (m, oa, ob) => {
     market: m.format === "BO3" ? unBo3(series) : series,
   });
 };
+let skipped = 0;
 for (const q of qs) {
   const m = BY.get(q.match_id);
   if (!m) continue;
-  add(m, q.options?.find((o) => o.id === "oa")?.open, q.options?.find((o) => o.id === "ob")?.open);
+  const oa = q.options?.find((o) => o.id === "oa");
+  const ob = q.options?.find((o) => o.id === "ob");
+  /* Ціну, яку поставив цей самий скрипт, у вибірку не беремо. Інакше модель
+     калібрувалася б на власному виході: тур, де букмекер не виставив жодної
+     пари, увійшов би в наступне калібрування як вісім «спостережень ринку»,
+     і далі вона з кожним туром дедалі впевненіше повторювала б саму себе. */
+  if (MODEL_PRICED.some((pre) => q.id.startsWith(pre))) { skipped++; continue; }
+  add(m, oa?.open, ob?.open);
 }
+if (skipped) console.log(`  (не беру в калібрування ${skipped} питань із модельною ціною)`);
 for (const [id, [oa, ob]] of Object.entries(EXTRA)) {
   const m = BY.get(id);
   if (!m) { console.warn(`  (пропущено, немає матчу: ${id})`); continue; }
