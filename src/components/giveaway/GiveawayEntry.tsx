@@ -13,7 +13,6 @@ import {
   Plus,
   CircleAlert,
   Ticket,
-  ImageUp,
   Pencil,
   ExternalLink,
   Hourglass,
@@ -812,13 +811,10 @@ function ProofForm({
 
   return (
     <form onSubmit={submit} className="space-y-2.5">
+      {/* Підпису над полем немає: він слово в слово повторював підказку
+          всередині, і форма з трьох рядків виходила на пʼять. Для екранного
+          читача підпис лишається — просто не намальованим. */}
       <div className="space-y-1.5">
-        <label
-          htmlFor={`${fieldId}-account`}
-          className="block text-xs font-semibold text-ink-muted"
-        >
-          Твій {label}
-        </label>
         <input
           id={`${fieldId}-account`}
           type="text"
@@ -826,6 +822,7 @@ function ProofForm({
           maxLength={64}
           autoComplete="off"
           placeholder={label}
+          aria-label={`Твій ${label}`}
           onChange={(e) => setAccount(e.target.value)}
           /* Фокусне кільце вимкнене так само, як на решті полів сайту: власне
              кільце — це відступлений контур для кнопок на пласкому тлі, а на
@@ -856,9 +853,6 @@ function ProofForm({
               : "border border-border bg-surface-2 text-ink hover:bg-surface-3",
           )}
         >
-          <ImageUp
-            className={cn("size-4 shrink-0", ewc ? "text-[rgb(var(--skin-ring))]" : "text-accent")}
-          />
           <span className="min-w-0 flex-1 truncate">
             {file ? file.name : "Скрін ставки"}
           </span>
@@ -873,9 +867,6 @@ function ProofForm({
             setError(null);
           }}
         />
-        <p className="text-[0.6875rem] leading-snug text-ink-dim">
-          Зображення до 10MB. На скріні має бути видно ставку й дату.
-        </p>
       </div>
 
       <button
