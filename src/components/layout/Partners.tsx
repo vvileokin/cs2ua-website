@@ -12,7 +12,7 @@ import ticker from "./PartnerTicker.module.css";
 // доведеться перечитати при цьому, — TICKER_PASSES нижче.
 const partners = [
   {
-    name: "BetKing",
+    name: "BETKING",
     logo: "/brand/partner-betking.svg",
     url: BETKING_URL,
     row: "h-2.5",

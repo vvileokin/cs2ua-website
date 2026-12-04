@@ -5,6 +5,7 @@ import type { Metadata } from "next";
 import { ChevronLeft, Check, ListChecks } from "lucide-react";
 import { GiveawayEntry } from "@/components/giveaway/GiveawayEntry";
 import { GiveawayPrizes } from "@/components/giveaway/GiveawayPrizes";
+import { BetkingPeaks } from "@/components/ui/BetkingMark";
 import { isAuraSkin } from "@/lib/data";
 import { getGiveawayBySlug } from "@/lib/db/giveaways";
 import { cn } from "@/lib/utils";
@@ -32,11 +33,19 @@ export default async function GiveawayPage({
      на сірій плиті під зеленою карткою, з якої на нього прийшли. */
   const dressed = isAuraSkin(g.skin);
 
+  /* Єдиний партнер, чий знак у нас є. Перевірка по тексту спонсора, а не по
+     слагу розіграшу: розіграшів від BETKING може бути скільки завгодно, а
+     спонсор у них один і той самий рядок. */
+  const sponsorMark = /betking/i.test(g.sponsor);
+
   return (
     /* Скін на корені, а не лише на банері: палітра івенту потрібна і кнопці
        участі, і таймеру, і списку умов — усі вони читають `--skin-ring`, який
        живе на `data-skin`. */
-    <div data-skin={g.skin} className="space-y-6">
+    /* Крок між банером і текстом на телефоні менший: 24px там відкидали опис
+       майже на висоту самого банера, і шапка читалася як окремий екран, а не
+       як початок сторінки. На широкому ті самі 24px займають менше ока. */
+    <div data-skin={g.skin} className="space-y-4 sm:space-y-6">
       {/* The link and the banner it introduces are one group, on 8px, exactly
           as on the tournament and match pages. As a bare child of `space-y-6`
           it stood 24px clear of the banner and the header read as further down
@@ -94,10 +103,32 @@ export default async function GiveawayPage({
                 Разом із плашкою пішли і її відступи: без ряду бейджів банеру
                 вистачає одного кроку сітки замість півтора. */}
             <div className="relative flex flex-col justify-end px-5 py-4 sm:px-6 sm:py-5">
-              <h1 className="text-balance text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
-                {g.prize}
-              </h1>
-              <p className="mt-1 text-sm text-ink-muted">{g.sponsor}</p>
+              {/* Знак партнера — тільки на телефоні, і тільки сам символ.
+                  На широкому екрані його тут немає свідомо: назва вже каже
+                  «від CS2 UA × BETKING», лоґотип поруч був тим самим словом
+                  удруге, і банер із ним читався як місце під рекламу, а не як
+                  заголовок сторінки.
+
+                  Рядок один, і це головне обмеження тут. Назва, перенесена
+                  надвоє, розривалася посеред «CS2 UA × BETKING». Тому розмір
+                  тече від ширини екрана (clamp), а не стрибає на контрольній
+                  точці: те, що вміщається в рядок на 375px, не вміщається на
+                  320px, а контрольних точок між ними немає. */}
+              <div className="flex items-center gap-2">
+                {sponsorMark && (
+                  <BetkingPeaks className="h-3.5 w-auto shrink-0 text-white/85 sm:hidden" />
+                )}
+                <h1
+                  className={cn(
+                    "font-extrabold tracking-tight text-ink",
+                    "whitespace-nowrap text-[clamp(0.95rem,4.1vw,1.5rem)]",
+                    "sm:whitespace-normal sm:text-balance sm:text-3xl",
+                  )}
+                >
+                  {g.prize}
+                </h1>
+              </div>
+              {!sponsorMark && <p className="mt-1 text-sm text-ink-muted">{g.sponsor}</p>}
             </div>
           </div>
         );
@@ -149,7 +180,7 @@ export default async function GiveawayPage({
                   >
                     <Check className="size-3" strokeWidth={3} />
                   </span>
-                  <span className="text-sm text-ink">{c}</span>
+                  <span className="text-sm text-ink">{linkify(c, dressed)}</span>
                 </li>
               ))}
             </ul>
@@ -172,4 +203,47 @@ export default async function GiveawayPage({
       </div>
     </div>
   );
+}
+
+/**
+ * Умова, всередині якої є посилання.
+ *
+ * Умови — це рядки в базі, і донедавна рядками вони й лишалися. Але «за нашим
+ * посиланням» без самого посилання — це вказівка піти шукати його деінде, і
+ * саме на тій умові, з якої участь починається. Тому в тексті умови
+ * дозволено `[слова](адреса)`, рівно як у розмітці, і нічого більше:
+ * жирного, списків і заголовків в одному рядку умови не буває.
+ *
+ * Партнерські посилання йдуть із `sponsored` — це те, чого чекають
+ * пошуковики від реферального переходу, — і з `noopener noreferrer`, які не
+ * дають відкритій вкладці дотягнутися до цієї.
+ */
+const LINK = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g;
+
+function linkify(text: string, dressed: boolean) {
+  const out: React.ReactNode[] = [];
+  let last = 0;
+  for (const m of text.matchAll(LINK)) {
+    const at = m.index ?? 0;
+    if (at > last) out.push(text.slice(last, at));
+    out.push(
+      <a
+        key={`${at}-${m[2]}`}
+        href={m[2]}
+        target="_blank"
+        rel="noopener noreferrer sponsored"
+        className={cn(
+          "font-semibold underline decoration-dotted underline-offset-2 transition-colors",
+          dressed
+            ? "text-[rgb(var(--skin-ring))] hover:brightness-125"
+            : "text-accent hover:text-accent-hover",
+        )}
+      >
+        {m[1]}
+      </a>,
+    );
+    last = at + m[0].length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out.length ? out : text;
 }

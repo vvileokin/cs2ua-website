@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Trophy, Check, Dices, Crown, Plus, RefreshCw, Trash2, Pencil, Ban, Loader2 } from "lucide-react";
+import { Trophy, Check, Dices, Crown, Plus, RefreshCw, Trash2, Pencil, Ban, Loader2, Image as ImageIcon } from "lucide-react";
 import { AdminHead, Panel } from "@/components/admin/ui";
 import { Badge } from "@/components/ui/Badge";
 import { Avatar } from "@/components/ui/Avatar";
@@ -20,6 +20,11 @@ type Applicant = {
   confirmed: boolean;
   /** Chances in the draw. 1 on every giveaway that predates ticket sales. */
   tickets: number;
+  /** Доказ участі на партнерському розіграші (0109). Інакше null. */
+  proofAccount: string | null;
+  proofAt: string | null;
+  /** Підписане посилання на скрін, живе годину. */
+  proofUrl: string | null;
 };
 type Winner = { userId: string; handle: string; place: number };
 type GiveItem = { slug: string; prize: string };
@@ -381,6 +386,27 @@ export default function GiveawaysAdmin() {
                         ×{a.tickets}
                       </span>
                     )}
+                    {/* Доказ, якщо розіграш його вимагає: айді акаунта текстом
+                        і скрін окремим посиланням. Саме це рішення тут і
+                        ухвалюється — галочка праворуч означає «я подивився на
+                        скрін», і без скріна вона безпідставна. */}
+                    {a.proofAccount && (
+                      <span className="min-w-0 shrink-0 truncate rounded-md bg-fill-1 px-1.5 py-0.5 font-mono text-xs font-semibold text-ink">
+                        {a.proofAccount}
+                      </span>
+                    )}
+                    {a.proofUrl && (
+                      <a
+                        href={a.proofUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Скрін ставки"
+                        aria-label={`Скрін ставки: ${a.handle}`}
+                        className="grid size-7 shrink-0 place-items-center rounded-md text-ink-subtle transition-colors hover:bg-fill-1 hover:text-ink"
+                      >
+                        <ImageIcon className="size-3.5" />
+                      </a>
+                    )}
                     <span className="tnum shrink-0 font-mono text-xs text-ink-subtle">
                       {formatInt(a.points)}
                     </span>
@@ -389,13 +415,22 @@ export default function GiveawaysAdmin() {
                         <Crown className="size-3" /> {winners.length > 1 ? `#${place}` : "Переможець"}
                       </Badge>
                     )}
-                    {/* Disqualifying is the admin action here, not approving:
-                        entries are eligible on arrival, so this button only ever
-                        removes someone who broke the rules. */}
+                    {/* На звичайному розіграші кнопка тільки дискваліфікує:
+                        заявка народжується придатною, і натискають її лише на
+                        порушника. На розіграші з доказом усе навпаки — заявка
+                        приходить непідтвердженою, і ця ж кнопка є «скрін
+                        перевірено». Одна кнопка на обидва випадки свідомо:
+                        стан у неї один — бере участь чи ні. */}
                     <button
                       onClick={() => setConfirmedFlag(a.userId, !a.confirmed)}
                       disabled={!!drawnAt}
-                      title={a.confirmed ? "Дискваліфікувати" : "Поновити"}
+                      title={
+                        a.confirmed
+                          ? "Дискваліфікувати"
+                          : a.proofAccount
+                            ? "Скрін перевірено — допустити"
+                            : "Поновити"
+                      }
                       className={cn(
                         "grid size-7 shrink-0 place-items-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-40",
                         a.confirmed

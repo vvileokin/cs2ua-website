@@ -13,6 +13,10 @@ import {
   Plus,
   CircleAlert,
   Ticket,
+  ImageUp,
+  Pencil,
+  ExternalLink,
+  Hourglass,
 } from "lucide-react";
 import { Link, useRouter } from "@/i18n/navigation";
 import { Countdown } from "@/components/ui/Countdown";
@@ -41,6 +45,13 @@ const REFUSAL: Record<string, string> = {
   ended: "Час подачі заявок вийшов.",
   not_found: "Розіграш не знайдено.",
   unauthorized: "Потрібно увійти.",
+  bad_account: "Вкажи свій ID в букмекера.",
+  no_file: "Додай скрін ставки.",
+  not_image: "Скрін має бути зображенням.",
+  too_large: "Завеликий файл (макс 10MB).",
+  upload_failed: "Не вдалося завантажити скрін. Спробуй ще раз.",
+  save_failed: "Не вдалося зберегти заявку. Спробуй ще раз.",
+  no_proof_needed: "Цей розіграш не потребує доказу.",
 };
 
 export function GiveawayEntry({ giveaway }: { giveaway: Giveaway }) {
@@ -76,6 +87,8 @@ export function GiveawayEntry({ giveaway }: { giveaway: Giveaway }) {
 
   const drawn = !!giveaway.drawnAt || giveaway.winners.length > 0;
   const closed = drawn || giveaway.status === "finished";
+  /* Розіграш може не мати кінцевої дати взагалі — його закривають рукою. */
+  const dated = Number.isFinite(Date.parse(giveaway.endISO));
 
   /** Read the gate. `nonce` is what a manual re-check bumps to re-run it. */
   const [nonce, setNonce] = React.useState(0);
@@ -222,8 +235,11 @@ export function GiveawayEntry({ giveaway }: { giveaway: Giveaway }) {
             falls back to its bottom edge, which dropped the entrant count out
             of line with the label opposite it. */}
         <div className="flex items-center justify-between gap-3">
+          {/* «Завершується» — це підпис до годинника під ним. Без кінцевої
+              дати годинника немає, і підпис лишався висіти над порожнім
+              місцем, обіцяючи строк, якого ніхто не називав. */}
           <span className="text-xs font-semibold uppercase tracking-wide text-ink-subtle">
-            {closed ? "Завершено" : "Завершується"}
+            {closed ? "Завершено" : dated ? "Завершується" : "Триває"}
           </span>
           <span className="flex items-center gap-1.5 text-xs text-ink-muted">
             <Users className="size-3.5 text-ink-subtle" />
@@ -235,7 +251,7 @@ export function GiveawayEntry({ giveaway }: { giveaway: Giveaway }) {
         {/* No clock without a real end date. A giveaway can carry only the
             free-text deadline ("до 24 серпня"), and rendering four boxes off a
             missing timestamp is worse than rendering none. */}
-        {!closed && Number.isFinite(Date.parse(giveaway.endISO)) && (
+        {!closed && dated && (
           <div className="mt-3">
             <Countdown targetISO={giveaway.endISO} tone={ewc ? "ewc" : "default"} />
           </div>
@@ -302,7 +318,15 @@ export function GiveawayEntry({ giveaway }: { giveaway: Giveaway }) {
               onRecheck={recheck}
               ewc={ewc}
             >
-              {left === 0 ? (
+              {giveaway.requireProof ? (
+                /* Розіграш, у який заходять із доказом: кнопки «взяти участь»
+                   тут немає взагалі — участь це і є надісланий скрін.
+                   Гілка стоїть перед перевіркою на квитки свідомо: заявка з
+                   доказом уже зайняла єдиний квиток, і без цього форма
+                   зникала б одразу після подачі, не лишаючи способу замінити
+                   не той скрін. */
+                <ProofForm giveaway={giveaway} ewc={ewc} buttonClass={buyButton} />
+              ) : left === 0 ? (
                 <div className="flex items-center gap-2 rounded-lg bg-[color-mix(in_oklch,var(--success)_12%,transparent)] px-3.5 py-3 text-sm font-semibold text-success">
                   <Check className="size-4 shrink-0" strokeWidth={3} />
                   {cap > 1 ? "Усі квитки викуплено" : "Ти в розіграші"}
@@ -632,5 +656,266 @@ function Result({ giveaway, iWon }: { giveaway: Giveaway; iWon: boolean }) {
         </ul>
       </div>
     </div>
+  );
+}
+
+/**
+ * Участь, яку доводять скріншотом.
+ *
+ * На решті розіграшів участь — це одна кнопка: усе, що треба перевірити, база
+ * знає сама. Тут не знає нічого: ні реєстрації в букмекера за нашим
+ * посиланням, ні ставки в нього. Єдине, що існує як доказ, — айді акаунта й
+ * скрін ставки, і дивиться на них людина.
+ *
+ * Тому форма не вдає перевірку, якої немає. Вона каже рівно те, що
+ * відбувається: заявку надіслано, її перевірять руками, і доки не перевірили
+ * — в розіграші її немає. Зелена галочка «ти в розіграші» з'являється аж
+ * після підтвердження, бо до нього вона була б неправдою.
+ *
+ * Замінити доказ можна завжди, поки розіграш відкритий: не той скрін — це
+ * найчастіша помилка, і єдиний спосіб її виправити інакше — написати нам.
+ * Заміна знімає підтвердження, бо воно стосувалося попереднього файлу.
+ */
+function ProofForm({
+  giveaway,
+  ewc,
+  buttonClass,
+}: {
+  giveaway: Giveaway;
+  ewc: boolean;
+  buttonClass: string;
+}) {
+  const router = useRouter();
+  const fieldId = React.useId();
+
+  const [proof, setProof] = React.useState(giveaway.myProof ?? null);
+  const [editing, setEditing] = React.useState(!giveaway.myProof);
+  const [account, setAccount] = React.useState(giveaway.myProof?.account ?? "");
+  const [file, setFile] = React.useState<File | null>(null);
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+
+  /* Посилання на скрін підписане й живе годину, тож його не можна покласти в
+     розмітку назавжди. Беремо один раз, коли показуємо подану заявку, і саме
+     як `href`, а не `window.open` після await: вікно, відкрите не з кліку, а
+     з відповіді сервера, браузер блокує. */
+  const [shot, setShot] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    if (!proof || editing) return;
+    let cancelled = false;
+    fetch(`/api/giveaways/proof?slug=${encodeURIComponent(giveaway.slug)}`, {
+      cache: "no-store",
+    })
+      .then((r) => r.json())
+      .then((d) => {
+        if (!cancelled && d?.url) setShot(d.url as string);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [proof, editing, giveaway.slug]);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (account.trim().length < 2 || !file) return;
+    setBusy(true);
+    setError(null);
+
+    const fd = new FormData();
+    fd.set("slug", giveaway.slug);
+    fd.set("account", account.trim());
+    fd.set("file", file);
+
+    const res = await fetch("/api/giveaways/proof", { method: "POST", body: fd });
+    const data = await res.json().catch(() => ({}));
+    setBusy(false);
+
+    if (!res.ok || !data.ok) {
+      setError(REFUSAL[data.error] ?? "Не вдалося надіслати заявку. Спробуй ще раз.");
+      return;
+    }
+
+    setProof({ account: data.account, at: data.at, confirmed: false });
+    setShot(null);
+    setFile(null);
+    setEditing(false);
+    router.refresh();
+  }
+
+  const label = giveaway.proofLabel || "ID";
+
+  if (proof && !editing) {
+    return (
+      <div className="space-y-2.5">
+        {proof.confirmed ? (
+          <div className="flex items-center gap-2 rounded-lg bg-[color-mix(in_oklch,var(--success)_12%,transparent)] px-3.5 py-3 text-sm font-semibold text-success">
+            <Check className="size-4 shrink-0" strokeWidth={3} />
+            Заявку підтверджено — ти в розіграші
+          </div>
+        ) : (
+          <div className="flex items-start gap-2 rounded-lg bg-[color-mix(in_oklch,var(--warning)_12%,transparent)] px-3.5 py-3">
+            <Hourglass className="mt-px size-4 shrink-0 text-warning" />
+            <span className="min-w-0">
+              <span className="block text-sm font-semibold text-warning">
+                Заявку надіслано
+              </span>
+              <span className="mt-0.5 block text-xs leading-snug text-ink-muted">
+                Перевіримо скрін вручну. До перевірки заявка в розіграші не бере
+                участі.
+              </span>
+            </span>
+          </div>
+        )}
+
+        <dl className="space-y-1.5 rounded-lg bg-fill-1 px-3.5 py-3 text-xs">
+          <div className="flex items-baseline justify-between gap-3">
+            <dt className="shrink-0 text-ink-subtle">{label}</dt>
+            <dd className="min-w-0 truncate font-mono font-bold text-ink">
+              {proof.account}
+            </dd>
+          </div>
+          <div className="flex items-baseline justify-between gap-3">
+            <dt className="shrink-0 text-ink-subtle">Скрін ставки</dt>
+            <dd className="min-w-0 truncate">
+              {shot ? (
+                <a
+                  href={shot}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-semibold text-ink underline decoration-dotted underline-offset-2 hover:text-accent"
+                >
+                  Переглянути
+                  <ExternalLink className="size-3" />
+                </a>
+              ) : (
+                <span className="text-ink-dim">надіслано</span>
+              )}
+            </dd>
+          </div>
+        </dl>
+
+        <button
+          type="button"
+          onClick={() => {
+            setEditing(true);
+            setError(null);
+          }}
+          className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-fill-1 text-sm font-bold text-ink transition-colors hover:bg-surface-3"
+        >
+          <Pencil className="size-3.5" strokeWidth={2.5} />
+          Замінити доказ
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-2.5">
+      <div className="space-y-1.5">
+        <label
+          htmlFor={`${fieldId}-account`}
+          className="block text-xs font-semibold text-ink-muted"
+        >
+          Твій {label}
+        </label>
+        <input
+          id={`${fieldId}-account`}
+          type="text"
+          value={account}
+          maxLength={64}
+          autoComplete="off"
+          placeholder={label}
+          onChange={(e) => setAccount(e.target.value)}
+          /* Фокусне кільце вимкнене так само, як на решті полів сайту: власне
+             кільце — це відступлений контур для кнопок на пласкому тлі, а на
+             полі з рамкою воно подвоює рамку. Замість нього світиться сама
+             рамка. */
+          className={cn(
+            "h-11 w-full min-w-0 rounded-lg px-3 text-sm font-semibold text-ink outline-none",
+            "placeholder:font-medium placeholder:text-ink-subtle",
+            "focus-visible:rounded-lg! focus-visible:outline-none!",
+            ewc
+              ? "bg-black/30 shadow-[inset_0_0_0_1px_rgb(var(--skin-ring)/0.22)] focus:shadow-[inset_0_0_0_1px_rgb(var(--skin-ring)/0.65)]"
+              : "border border-border bg-surface-2 focus:border-accent",
+          )}
+        />
+      </div>
+
+      <div className="space-y-1.5">
+        {/* Файлове поле — це підпис, а не `<input type="file">`: рідний
+            контрол малюється кнопкою операційної системи й на темній плиті
+            виглядає чужим. Сам input лишається в розмітці й лишається тим, що
+            натискає клавіатура, — він просто не видимий. */}
+        <label
+          htmlFor={`${fieldId}-file`}
+          className={cn(
+            "flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors",
+            ewc
+              ? "bg-black/30 text-ink shadow-[inset_0_0_0_1px_rgb(var(--skin-ring)/0.22)] hover:bg-black/40"
+              : "border border-border bg-surface-2 text-ink hover:bg-surface-3",
+          )}
+        >
+          <ImageUp
+            className={cn("size-4 shrink-0", ewc ? "text-[rgb(var(--skin-ring))]" : "text-accent")}
+          />
+          <span className="min-w-0 flex-1 truncate">
+            {file ? file.name : "Скрін ставки"}
+          </span>
+        </label>
+        <input
+          id={`${fieldId}-file`}
+          type="file"
+          accept="image/*"
+          className="sr-only"
+          onChange={(e) => {
+            setFile(e.target.files?.[0] ?? null);
+            setError(null);
+          }}
+        />
+        <p className="text-[0.6875rem] leading-snug text-ink-dim">
+          Зображення до 10MB. На скріні має бути видно ставку й дату.
+        </p>
+      </div>
+
+      <button
+        type="submit"
+        disabled={busy || account.trim().length < 2 || !file}
+        className={buttonClass}
+      >
+        {busy ? (
+          <>
+            <Loader2 className="size-4 animate-spin" />
+            Надсилаємо…
+          </>
+        ) : proof ? (
+          "Надіслати новий доказ"
+        ) : (
+          "Надіслати заявку"
+        )}
+      </button>
+
+      {proof && (
+        <button
+          type="button"
+          onClick={() => {
+            setEditing(false);
+            setFile(null);
+            setAccount(proof.account);
+            setError(null);
+          }}
+          className="h-9 w-full text-xs font-semibold text-ink-subtle transition-colors hover:text-ink"
+        >
+          Скасувати
+        </button>
+      )}
+
+      {error && (
+        <p role="alert" className="flex items-start gap-2 text-xs font-semibold text-danger">
+          <CircleAlert className="mt-px size-3.5 shrink-0" />
+          {error}
+        </p>
+      )}
+    </form>
   );
 }

@@ -36,6 +36,35 @@ export function BetkingMark({ className }: { className?: string }) {
   );
 }
 
+/** Саме піки, без слова. */
+const PEAKS =
+  "M71.7096 22.1045L58.56 33.451L49.3481 22.1045L36.1967 33.451L26.9847 22.1045L22.5693 47.5293" +
+  "L46.8312 44.6297L43.4718 47.8721L67.741 44.9708L71.7114 22.1045H71.7096Z";
+
+/**
+ * Сам знак партнера, без слова BETKING.
+ *
+ * Потрібен там, де повний лоґотип не вміщається по ширині, а підпис і так
+ * поруч: на вузькому екрані в шапці розіграшу назва вже каже «від BetKing»,
+ * і знак біля неї лишається впізнаванням, а не другим написом того самого.
+ *
+ * Колір — `currentColor`, як і в повного знака, і за тим самим правилом:
+ * знак партнера не перефарбовується в палітру сайту. Білий — це інверсія
+ * лоґотипа, а не колір сайту.
+ */
+export function BetkingPeaks({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="22.5693 22.1045 49.1421 25.7676"
+      fill="currentColor"
+      aria-hidden
+      className={className}
+    >
+      <path d={PEAKS} />
+    </svg>
+  );
+}
+
 /**
  * "Fueled by BETKING" — the sponsor plate on anything you can stake points on.
  *
@@ -68,7 +97,7 @@ export function SponsorStrip({ className }: { className?: string }) {
       target="_blank"
       rel="noopener noreferrer sponsored"
       onClick={(e) => e.stopPropagation()}
-      aria-label="BetKing"
+      aria-label="BETKING"
       className={
         "flex items-center justify-center gap-1.5 bg-white py-1.5 transition-[filter] hover:brightness-95 " +
         (className ?? "")

@@ -80,6 +80,17 @@ function draw(pool: string[], count: number): string[] {
  * exactly one entry — their own. The service role is the only thing that can
  * see the whole field.
  */
+type Entry = {
+  user_id: string;
+  confirmed: boolean;
+  created_at: string;
+  tickets?: number;
+  spent?: number;
+  proof_account?: string | null;
+  proof_path?: string | null;
+  proof_at?: string | null;
+};
+
 export async function GET(request: Request) {
   if (!(await isAdmin())) {
     return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
@@ -89,12 +100,25 @@ export async function GET(request: Request) {
 
   const admin = createAdminClient();
 
-  const [{ data: entries }, { data: winners }, { data: giveaway }] = await Promise.all([
+  /* Колонки доказу приходять із 0109, а PostgREST валить увесь select через
+     одну незнайому назву — і список заявок порожнів для ВСІХ розіграшів,
+     хоча доказ потрібен одному. Тому спершу з ними, а на відмову — без. */
+  const entriesFor = (columns: string) =>
     admin
       .from("giveaway_entries")
-      .select("user_id, confirmed, created_at, tickets, spent")
+      .select(columns)
       .eq("giveaway_slug", slug)
-      .order("created_at"),
+      .order("created_at");
+
+  const withProof = await entriesFor(
+    "user_id, confirmed, created_at, tickets, spent, proof_account, proof_path, proof_at",
+  );
+  const entriesRes = withProof.error
+    ? await entriesFor("user_id, confirmed, created_at, tickets, spent")
+    : withProof;
+  const entries = (entriesRes.data ?? []) as unknown as Entry[];
+
+  const [{ data: winners }, { data: giveaway }] = await Promise.all([
     admin
       .from("giveaway_winners")
       .select("user_id, place")
@@ -109,7 +133,7 @@ export async function GET(request: Request) {
 
   const ids = [
     ...new Set([
-      ...(entries ?? []).map((e) => e.user_id as string),
+      ...entries.map((e) => e.user_id),
       ...(winners ?? []).map((w) => w.user_id as string),
     ]),
   ];
@@ -118,19 +142,38 @@ export async function GET(request: Request) {
     : { data: [] };
   const byId = new Map((profiles ?? []).map((p) => [p.id as string, p]));
 
+  /* Скріни лежать у закритому бакеті, тож постійного посилання на них немає.
+     Підписуємо всі разом, на годину: одна панель адміна — один перегляд, а
+     година переживає і найповільнішу перевірку сотні заявок. Якщо бакета ще
+     немає (до міграції 0109), лишається порожня мапа — решта списку від
+     цього не залежить. */
+  const paths = entries
+    .map((e) => e.proof_path ?? null)
+    .filter((p): p is string => !!p);
+  const signed = new Map<string, string>();
+  if (paths.length) {
+    const { data: urls } = await admin.storage.from("proofs").createSignedUrls(paths, 60 * 60);
+    for (const u of urls ?? []) {
+      if (u.path && u.signedUrl) signed.set(u.path, u.signedUrl);
+    }
+  }
+
   return NextResponse.json({
     ok: true,
     drawnAt: giveaway?.drawn_at ?? null,
     winnersCount: giveaway?.winners_count ?? 1,
-    entries: (entries ?? []).map((e) => ({
+    entries: entries.map((e) => ({
       userId: e.user_id,
-      handle: (byId.get(e.user_id as string)?.handle as string) || "гравець",
-      avatarUrl: (byId.get(e.user_id as string)?.avatar_url as string) || null,
-      points: (byId.get(e.user_id as string)?.points as number) ?? 0,
+      handle: (byId.get(e.user_id)?.handle as string) || "гравець",
+      avatarUrl: (byId.get(e.user_id)?.avatar_url as string) || null,
+      points: (byId.get(e.user_id)?.points as number) ?? 0,
       confirmed: e.confirmed,
       createdAt: e.created_at,
-      tickets: (e.tickets as number) ?? 1,
-      spent: (e.spent as number) ?? 0,
+      tickets: e.tickets ?? 1,
+      spent: e.spent ?? 0,
+      proofAccount: e.proof_account ?? null,
+      proofAt: e.proof_at ?? null,
+      proofUrl: e.proof_path ? (signed.get(e.proof_path) ?? null) : null,
     })),
     winners: (winners ?? []).map((w) => ({
       userId: w.user_id,

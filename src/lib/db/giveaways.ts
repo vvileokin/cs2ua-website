@@ -25,6 +25,8 @@ type Row = {
   max_tickets: number | null;
   require_telegram: boolean | null;
   prizes: Giveaway["prizes"] | null;
+  require_proof: boolean | null;
+  proof_label: string | null;
 };
 
 function toGiveaway(r: Row): Giveaway {
@@ -57,6 +59,11 @@ function toGiveaway(r: Row): Giveaway {
     entryCurrency: r.entry_currency ?? "points",
     maxTickets: r.max_tickets ?? 1,
     requireTelegram: r.require_telegram ?? false,
+    /* Відсутні до 0109. Розіграш без доказу — це рівно той розіграш, що був
+       тут завжди, тож до міграції сторінка поводиться як раніше, а не
+       малює форму, яку нікуди відправити. */
+    requireProof: r.require_proof ?? false,
+    proofLabel: r.proof_label ?? "",
     /* Порожній, доки не виконана 0107: розіграш із одним призом у `prize`
        поводиться так само, як поводився. */
     prizes: r.prizes ?? [],
@@ -147,15 +154,41 @@ export const getGiveawayBySlug = cache(async function getGiveawayBySlug(
           .eq("user_id", user.id)
           .maybeSingle();
 
-      // `tickets` arrives with migration 0035, and PostgREST fails the whole
-      // select on one unknown column — which would hide the fact that this
-      // player has entered at all. Same retry the profile hook uses.
-      const full = await mineFor("user_id, tickets");
-      const mine = full.error ? (await mineFor("user_id")).data : full.data;
+      // PostgREST fails the whole select on one unknown column, and that would
+      // hide the fact that this player has entered at all. So the columns are
+      // asked for newest-first and each miss drops back a migration:
+      // `proof_*` arrive with 0109, `tickets` with 0035, `user_id` is original.
+      let mine: Record<string, unknown> | null = null;
+      for (const columns of [
+        "user_id, confirmed, tickets, proof_account, proof_at",
+        "user_id, confirmed, tickets",
+        "user_id, confirmed",
+      ]) {
+        const res = await mineFor(columns);
+        if (!res.error) {
+          mine = res.data as Record<string, unknown> | null;
+          break;
+        }
+      }
 
-      const row = mine as { user_id?: string; tickets?: number } | null;
+      const row = mine as
+        | {
+            user_id?: string;
+            confirmed?: boolean;
+            tickets?: number;
+            proof_account?: string;
+            proof_at?: string;
+          }
+        | null;
       g.entered = !!row;
       g.myTickets = row?.tickets ?? (row ? 1 : 0);
+      if (row?.proof_account) {
+        g.myProof = {
+          account: row.proof_account,
+          at: row.proof_at ?? "",
+          confirmed: !!row.confirmed,
+        };
+      }
     }
     return g;
   } catch (e) {

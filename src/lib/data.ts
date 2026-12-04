@@ -1345,6 +1345,16 @@ export type GiveawayPrize = {
    *  впирається в ширину й висоти не потребує; присадкуватим пістолетам саме
    *  висота додає зайвої ваги, тож вони підтискаються тут. */
   fit?: number;
+  /**
+   * Скільки однакових призів поспіль. 1 або відсутнє — один рядок, одне
+   * місце, як було завжди.
+   *
+   * Сім однакових AK окремими рядками — це сім однакових рядків, крізь які
+   * доводиться прокручувати до наступного справжнього призу. Згорнуті в
+   * один, вони лишаються сімома місцями: номер зліва показує діапазон
+   * (4–10), тож порядок місць від цього не зникає.
+   */
+  qty?: number;
 };
 
 export type Giveaway = {
@@ -1383,6 +1393,16 @@ export type Giveaway = {
   requireTelegram: boolean;
   /** Tickets the signed-in user already holds (0 when signed out). */
   myTickets: number;
+  /**
+   * Участь приймається тільки з доказом: айді акаунта в партнера плюс скрін.
+   * Перевіряє людина, тож така заявка народжується непідтвердженою і в
+   * розіграш потрапляє аж після перегляду в адмінці.
+   */
+  requireProof: boolean;
+  /** Як зветься той айді на формі — "BETKING ID". */
+  proofLabel: string;
+  /** Доказ, уже поданий цим гравцем. Відсутній — заявки ще немає. */
+  myProof?: { account: string; at: string; confirmed: boolean };
 };
 
 export type GiveawayWinner = {
@@ -1418,6 +1438,8 @@ export const giveaways: Giveaway[] = [
     maxTickets: 1,
     requireTelegram: false,
     myTickets: 0,
+    requireProof: false,
+    proofLabel: "",
   },
   {
     slug: "awp-dragon",
@@ -1444,6 +1466,8 @@ export const giveaways: Giveaway[] = [
     maxTickets: 1,
     requireTelegram: false,
     myTickets: 0,
+    requireProof: false,
+    proofLabel: "",
     entered: true,
   },
 ];

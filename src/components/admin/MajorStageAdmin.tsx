@@ -190,7 +190,7 @@ function StagePanel({ stage }: { stage: AdminStage }) {
           видані за чужі. Порожнє поле — рядок просто без пігулки. */}
       {stage.opening.length > 0 && (
         <Panel
-          title="Коефіцієнти BetKing"
+          title="Коефіцієнти BETKING"
           action={
             <button
               type="button"

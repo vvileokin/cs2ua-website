@@ -31,6 +31,15 @@ import type { GiveawayPrize } from "@/lib/data";
  *
  * Місце підписане числом, а не словом «перше»: у списку з дев'яти рядків
  * число читається з одного погляду, а слово доводиться дочитувати.
+ *
+ * Однакові призи йдуть одним рядком із «×7» біля назви, а в стовпчику місць
+ * стоїть діапазон — «4–10». Сім однакових рядків поспіль не додавали нічого,
+ * крім семи прокруток до наступного справжнього призу, але й сховати
+ * кількість місць не можна: саме вона каже, скільки людей щось отримає.
+ *
+ * Стовпчик місць ширшає на весь список, щойно в ньому з'являється хоч один
+ * діапазон. Інакше рядки мали б різну ширину номера, і назви перестали б
+ * стояти в одну лінію — а вони тут головне.
  */
 export function GiveawayPrizes({
   prizes,
@@ -41,6 +50,23 @@ export function GiveawayPrizes({
   dressed: boolean;
 }) {
   if (!prizes.length) return null;
+
+  /* Місця рахуються наскрізно: кожен рядок займає стільки, скільки в ньому
+     призів. `from` — місце цього рядка, `to` — останнє з його групи.
+
+     Наростаючий підсумок зроблено згорткою, а не лічильником у циклі: лінтер
+     React-компілятора забороняє переприсвоювати змінну під час рендера, і
+     має рацію — рахувати місця з того, що лишилося від попереднього рендера,
+     тут було б справжньою помилкою. */
+  const qtys = prizes.map((p) => Math.max(1, Math.round(p.qty ?? 1)));
+  const ends = qtys.reduce<number[]>((acc, n) => [...acc, (acc.at(-1) ?? 0) + n], []);
+  const rows = prizes.map((p, i) => ({
+    p,
+    qty: qtys[i],
+    from: (ends[i - 1] ?? 0) + 1,
+    to: ends[i],
+  }));
+  const ranged = qtys.some((n) => n > 1);
 
   return (
     <section className="space-y-3">
@@ -56,7 +82,7 @@ export function GiveawayPrizes({
             : "surface-1 divide-[color-mix(in_oklch,var(--ink)_6%,transparent)]",
         )}
       >
-        {prizes.map((p, i) => (
+        {rows.map(({ p, qty, from, to }, i) => (
           <li key={`${p.title}-${i}`} className="flex items-center gap-3 px-3 py-2.5 sm:px-4">
             <span
               className={cn(
@@ -64,15 +90,21 @@ export function GiveawayPrizes({
                    число стоїть упритул до картинки, і «4» читалося як
                    частина автомата. Номер місця — окремий стовпчик, а не
                    підпис до предмета. */
-                "tnum mr-4 w-6 shrink-0 text-right text-sm font-extrabold sm:mr-6",
+                "tnum shrink-0 text-right font-extrabold",
+                ranged ? "mr-2 w-10 text-xs sm:mr-5 sm:w-14 sm:text-sm" : "mr-4 w-6 text-sm sm:mr-6",
                 dressed ? "text-[rgb(var(--skin-ring))]" : "text-ink-dim",
               )}
             >
-              {i + 1}
+              {/* Коротке тире, а не дефіс: це діапазон, а не складене слово. */}
+              {from === to ? from : `${from}–${to}`}
             </span>
 
+            {/* Коробка на телефоні вужча, ніж була: при 112px на екран 375px
+                картинка з'їдала третину рядка, і назва приза обрізалася
+                посередині — «Фрібет 100…». Довгій зброї вистачає й цього,
+                вона впирається в ширину в обох випадках. */}
             {p.img && (
-              <span className="flex h-12 w-28 shrink-0 items-center justify-center sm:h-14 sm:w-36">
+              <span className="flex h-12 w-24 shrink-0 items-center justify-center sm:h-14 sm:w-36">
                 <span
                   className="relative block w-full"
                   style={{ height: `${Math.round((p.fit ?? 1) * 100)}%` }}
@@ -83,11 +115,20 @@ export function GiveawayPrizes({
             )}
 
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-bold text-ink">{p.title}</span>
+              {/* Кількість — у самій назві, як «7х AK-47» на решті розіграшів,
+                  а не окремою плашкою: плашка була ще одним об'єктом у рядку
+                  й з'їдала ту саму ширину, якої назві бракує на телефоні.
+                  Число береться з `qty`, тож розійтися з діапазоном місць
+                  ліворуч воно не може. */}
+              <span className="block truncate text-sm font-bold text-ink">
+                {qty > 1 ? `${qty}× ` : ""}
+                {p.title}
+              </span>
               {p.sub && (
                 <span className="block truncate text-[0.75rem] text-ink-dim">{p.sub}</span>
               )}
             </span>
+
           </li>
         ))}
       </ol>

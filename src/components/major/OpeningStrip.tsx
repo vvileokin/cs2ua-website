@@ -236,7 +236,7 @@ export function OpeningStrip({
                         href={BETKING_URL}
                         target="_blank"
                         rel="noopener noreferrer sponsored"
-                        aria-label={`BetKing: ${a?.name ?? m.a} ${m.oa.toFixed(2)}, ${b?.name ?? m.b} ${m.ob.toFixed(2)}`}
+                        aria-label={`BETKING: ${a?.name ?? m.a} ${m.oa.toFixed(2)}, ${b?.name ?? m.b} ${m.ob.toFixed(2)}`}
                         /* `relative` тут не про розташування. Рядок накритий
                            посиланням на матч (див. нижче), а воно позиційоване
                            — і без власного позиціювання пігулка опинилася б
