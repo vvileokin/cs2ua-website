@@ -207,7 +207,6 @@ export default function QuestionsAdmin() {
     <>
       <AdminHead
         title="Питання"
-        subtitle="Прогнози прив’язані до створених матчів. Варіанти, нагороди та статус — тут."
         action={
           <button
             onClick={openNew}

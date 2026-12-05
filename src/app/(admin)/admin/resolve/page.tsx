@@ -68,10 +68,7 @@ export default function ResolveAdmin() {
 
   return (
     <>
-      <AdminHead
-        title="Розрахунок"
-        subtitle="Обери переможний варіант — поінти автоматично нарахуються всім, хто його вгадав. Повторний розрахунок неможливий."
-      />
+      <AdminHead title="Розрахунок" />
 
       <div className="space-y-3">
         {questions.map((q) => {

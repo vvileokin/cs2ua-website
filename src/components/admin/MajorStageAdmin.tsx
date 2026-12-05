@@ -224,10 +224,9 @@ function StagePanel({ stage }: { stage: AdminStage }) {
               </div>
             ))}
           </div>
-          <p className="mt-3 text-[0.8125rem] text-ink-dim">
-            Лінія: betking.com.ua → Кіберспорт → CS2 Major Singapore. У них
-            BC.Game називається GOSH.
-          </p>
+          {/* Де брати лінію: betking.com.ua → Кіберспорт → CS2 Major
+              Singapore. BC.Game у них зветься GOSH. Було підписом під полями,
+              але підказка, яку щодня читає та сама людина, — це коментар. */}
         </Panel>
       )}
 
@@ -311,13 +310,10 @@ function StagePanel({ stage }: { stage: AdminStage }) {
             ))}
           </ol>
         )}
-
-        <p className="mt-3 text-[0.8125rem] text-ink-dim">
-          Після збереження перерахувати шанси:{" "}
-          <code className="rounded bg-fill-2 px-1.5 py-0.5 font-mono text-[0.75rem]">
-            node scripts/major-odds.mjs {stage.stage}
-          </code>
-        </p>
+        {/* Збережені матчі самі шанси не перераховують — після збереження
+            треба прогнати `node scripts/major-odds.mjs <стадія>`. Було
+            підписом під списком; тепер коментар, бо це пам'ятка одному й
+            тому ж адміну, а не пояснення відвідувачу. */}
       </Panel>
 
       <Panel
@@ -376,12 +372,10 @@ function StagePanel({ stage }: { stage: AdminStage }) {
         )}
       </Panel>
 
+      {/* Нарахування разове: другий виклик нічого нікому не додасть, бо
+          зараховані картки більше не беруться. Кнопка й так гасне після
+          першого разу, тож абзац про це з екрана прибрано. */}
       <Panel title="Нарахування">
-        <p className="mb-3 text-sm text-ink-muted">
-          Роздає очки за картки цієї стадії й пише їх у профілі. Робиться один
-          раз: повторний виклик нічого нікому не додасть, бо зараховані картки
-          більше не беруться.
-        </p>
         <button
           type="button"
           onClick={() => {

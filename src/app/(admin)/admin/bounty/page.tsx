@@ -185,10 +185,7 @@ export default function BountyAdmin() {
 
   return (
     <>
-      <AdminHead
-        title="BLAST Bounty S2"
-        subtitle="Для кожної стадії обери команди з каталогу, познач нижчі сіди (решта — вищі), постав дедлайн і відкрий/закрий прийом. Фінал збирається з переможців півфіналів."
-      />
+      <AdminHead title="BLAST Bounty S2" />
 
       <div className="space-y-4">
         {bountyStages.map((meta) => {

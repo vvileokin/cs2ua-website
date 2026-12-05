@@ -40,10 +40,7 @@ export default async function MajorAdminPage() {
 
   return (
     <div>
-      <AdminHead
-        title="Пікеми на мейджор"
-        subtitle="Замок стадії, підсумок і нарахування очок за картки."
-      />
+      <AdminHead title="Пікеми на мейджор" />
       {stages.length ? (
         <MajorStageAdmin stages={stages} counts={counts} />
       ) : (

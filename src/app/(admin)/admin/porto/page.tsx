@@ -5,7 +5,7 @@ import { Check, Loader2, Skull, Trophy } from "lucide-react";
 import { AdminHead, Panel } from "@/components/admin/ui";
 import { TeamLogo } from "@/components/ui/TeamLogo";
 import { getTeam } from "@/lib/data";
-import { PORTO_GROUP_SCORING, PORTO_GROUP_SIZES } from "@/lib/porto-groups";
+import { PORTO_GROUP_SIZES } from "@/lib/porto-groups";
 import { cn } from "@/lib/utils";
 
 type GroupStats = {
@@ -130,10 +130,7 @@ export default function PortoAdmin() {
 
   return (
     <>
-      <AdminHead
-        title="Клуб 0-2 · BLAST Porto"
-        subtitle={`Познач трьох, хто справді вийшов, і двох, хто вилетів 0-2. ${PORTO_GROUP_SCORING.advance} за вихід, ${PORTO_GROUP_SCORING.zeroTwo} за виліт, ${PORTO_GROUP_SCORING.perfect} за повну групу.`}
-      />
+      <AdminHead title="Клуб 0-2 · BLAST Porto" />
 
       <div className="space-y-4">
         <Panel>

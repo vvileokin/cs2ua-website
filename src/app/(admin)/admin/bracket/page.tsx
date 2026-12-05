@@ -133,10 +133,7 @@ export default function BracketAdmin() {
 
   return (
     <>
-      <AdminHead
-        title="Сітка плей-офу EWC"
-        subtitle="Познач команди, які реально дійшли до кожного раунду, і нарахуй поінти. Бали йдуть за кожну вгадану команду в раунді, незалежно від того, яким шляхом вона туди потрапила."
-      />
+      <AdminHead title="Сітка плей-офу EWC" />
 
       <div className="space-y-4">
         <Panel>

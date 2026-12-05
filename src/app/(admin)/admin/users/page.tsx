@@ -82,10 +82,7 @@ export default function UsersAdmin() {
 
   return (
     <>
-      <AdminHead
-        title="Користувачі та ролі"
-        subtitle="Доступ до панелі прив’язаний до акаунта — видавай і забирай його поштучно. Адміністратор керує доступом, редактор працює лише з контентом."
-      />
+      <AdminHead title="Користувачі та ролі" />
 
       {error && (
         <div className="mb-4 rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm font-medium text-danger">

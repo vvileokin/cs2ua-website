@@ -98,7 +98,6 @@ export default function ContentAdmin() {
     <>
       <AdminHead
         title="Контент"
-        subtitle="Промо-банер сайдбару та обкладинки турнірів головної сторінки."
         action={
           <button
             onClick={save}

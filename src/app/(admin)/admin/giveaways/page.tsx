@@ -285,7 +285,6 @@ export default function GiveawaysAdmin() {
     <>
       <AdminHead
         title="Розіграші"
-        subtitle="Створюй розіграші, керуй заявками та обирай переможця. Кожен вибір фіксується в аудиті."
         action={
           <button
             onClick={() => {

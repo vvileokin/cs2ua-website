@@ -67,10 +67,7 @@ export default function AuditPage() {
 
   return (
     <>
-      <AdminHead
-        title="Журнал аудиту"
-        subtitle="Запис дій, зроблених через панель: хто, що і коли. Пишеться автоматично, з панелі його не змінити."
-      />
+      <AdminHead title="Журнал аудиту" />
 
       {error && (
         <div className="mb-4 rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm font-medium text-danger">

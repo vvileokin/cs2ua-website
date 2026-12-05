@@ -2,13 +2,22 @@ import * as React from "react";
 import { type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 
+/**
+ * Шапка розділу: назва і дія, і більше нічого.
+ *
+ * Підпис під назвою звідси пішов. Він пояснював розділ тому, хто бачить
+ * панель уперше, — а панель бачать двоє, і обидва знають, що тут робиться.
+ * Щодня ж цей абзац коштував першого екрана: на телефоні підпис із трьох
+ * рядків відсовував саму роботу за межі видимого.
+ *
+ * Тому й пропа немає, а не просто ніхто її не передає: інакше вона
+ * повернулася б у наступному розділі, який хтось додасть.
+ */
 export function AdminHead({
   title,
-  subtitle,
   action,
 }: {
   title: string;
-  subtitle?: string;
   action?: React.ReactNode;
 }) {
   return (
@@ -17,7 +26,6 @@ export function AdminHead({
         <h1 className="text-xl font-extrabold tracking-tight text-ink sm:text-2xl">
           {title}
         </h1>
-        {subtitle && <p className="mt-1 text-sm text-ink-muted">{subtitle}</p>}
       </div>
       {action}
     </div>

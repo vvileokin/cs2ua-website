@@ -354,7 +354,6 @@ export default function MatchesAdmin() {
     <>
       <AdminHead
         title="Матчі"
-        subtitle="Створюй і редагуй матчі. BLAST-матчі отримують неоновий дизайн, інші — звичайний. Лого команд: 256×256 px, PNG з прозорим фоном."
         action={
           <button
             onClick={() => setEditing(blank())}
