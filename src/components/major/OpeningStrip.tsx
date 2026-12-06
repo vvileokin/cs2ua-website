@@ -86,6 +86,22 @@ export function OpeningStrip({
     slots.set(key, list);
   }
 
+  /* Тур не завжди вкладається в одну добу. У швейцарці всі хвилі йдуть
+     одного вечора, і колонки «08:00 11:00 14:00 17:00» читаються самі. У
+     плей-офі чвертьфінали розведені на два дні, і ті самі чотири колонки —
+     «11:00 14:00 11:00 14:00» — виглядали б як один вечір, у якому година
+     чомусь повторюється двічі.
+
+     Тому дата, і тільки тоді, коли доба не одна: у звичайному турі вона
+     була б однаковим числом, виписаним чотири рази поспіль. */
+  const dayOf = (iso: string) =>
+    new Date(iso).toLocaleDateString("uk-UA", {
+      day: "2-digit",
+      month: "2-digit",
+      timeZone: "Europe/Kyiv",
+    });
+  const multiDay = new Set([...slots.keys()].map(dayOf)).size > 1;
+
   return (
     <section className="major-plate rounded-[4px] px-3 py-3 sm:px-4">
       {/* Підпису «Перший тур» тут немає. Чотири години поспіль із парами під
@@ -178,6 +194,10 @@ export function OpeningStrip({
                 )}
               />
               <time dateTime={slot}>
+                {/* Дата блідіша за годину: вона каже, котрий це день, а
+                    не котра година, і першою в рядку має читатися
+                    година — її шукають. */}
+                {multiDay && <span className="opacity-60">{dayOf(slot)} </span>}
                 {new Date(slot).toLocaleTimeString("uk-UA", {
                   hour: "2-digit",
                   minute: "2-digit",

@@ -9,6 +9,7 @@ import { ChampionPoll } from "@/components/major/ChampionPoll";
 import { OpeningStrip } from "@/components/major/OpeningStrip";
 import { LockCountdown } from "@/components/major/LockCountdown";
 import { PickemCard } from "@/components/major/PickemCard";
+import { PickemBracket } from "@/components/major/PickemBracket";
 import { PickemBoard } from "@/components/major/PickemBoard";
 import { LockedStage } from "@/components/major/LockedStage";
 import { getChampionTally, getMyChampionVote } from "@/lib/db/champion";
@@ -188,14 +189,30 @@ export default async function MajorPickemPage({
       {!ready ? (
         <IncompleteStage teams={stage.teams} />
       ) : open ? (
-        <PickemCard
-          stage={stage.stage}
-          shape={shape}
-          teams={stage.teams}
-          initial={card?.picks ?? {}}
-          canSave={signedIn}
-          spread={spread}
-        />
+        /* Плей-оф вводиться сіткою, швейцарка — кошиками. В базу обидві
+           пишуть ту саму картку ролей; різниця тільки в тому, як її зручно
+           скласти. Умова на розклад, а не лише на вид стадії: без пар
+           чвертьфіналів сітку малювати нема з чого, і тоді краще віддати
+           звичні кошики, ніж порожню рамку. */
+        shape.kind === "playoff" && stage.opening.length * 2 === shape.roster ? (
+          <PickemBracket
+            stage={stage.stage}
+            shape={shape}
+            opening={stage.opening}
+            initial={card?.picks ?? {}}
+            canSave={signedIn}
+            spread={spread}
+          />
+        ) : (
+          <PickemCard
+            stage={stage.stage}
+            shape={shape}
+            teams={stage.teams}
+            initial={card?.picks ?? {}}
+            canSave={signedIn}
+            spread={spread}
+          />
+        )
       ) : (
         <LockedStage
           shape={shape}
