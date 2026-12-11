@@ -6,22 +6,42 @@ import { createAdminClient } from "@/lib/supabase/admin";
 
 type Role = "admin" | "editor";
 
-/** Accounts and who among them holds admin access. Full admins only. */
+/**
+ * Accounts and who among them holds admin access. Full admins only.
+ *
+ * Сторінками по двісті, і з точним підсумком. Доти тут стояло `limit(100)` без
+ * жодного числа поруч — на двох із половиною тисячах акаунтів це означало, що
+ * панель показувала перші сто за поінтами й виглядала при цьому повним
+ * списком. Ні «ще двадцять три сторінки», ні навіть «усього 2430» ніде не
+ * писалося, тож сказати, що решти немає, було нізвідки.
+ *
+ * `total` рахується тим самим фільтром, що й сторінка: при пошуку це
+ * кількість збігів, а не кількість акаунтів на сайті.
+ */
+const PAGE = 200;
+
 export async function GET(request: Request) {
   if (!(await isFullAdmin())) {
     return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
   }
-  const q = new URL(request.url).searchParams.get("q")?.trim() ?? "";
+  const url = new URL(request.url);
+  const q = url.searchParams.get("q")?.trim() ?? "";
+  const page = Math.max(0, Number(url.searchParams.get("page") ?? 0) || 0);
   const admin = createAdminClient();
 
   let query = admin
     .from("profiles")
-    .select("id, handle, avatar_url, points, created_at")
+    .select("id, handle, avatar_url, points, created_at", { count: "exact" })
+    /* Другий ключ сортування обов'язковий: поінти в більшості акаунтів
+       однакові (нуль), а порядок рівних рядків Postgres не обіцяє — без
+       нього одна й та сама людина могла б приїхати і на першій сторінці, і
+       на третій, а хтось інший не приїхати взагалі. */
     .order("points", { ascending: false })
-    .limit(100);
+    .order("id", { ascending: true })
+    .range(page * PAGE, page * PAGE + PAGE - 1);
   if (q) query = query.ilike("handle", `%${q}%`);
 
-  const [{ data: profiles, error }, { data: grants }] = await Promise.all([
+  const [{ data: profiles, error, count }, { data: grants }] = await Promise.all([
     query,
     admin.from("admin_users").select("user_id, role, created_at"),
   ]);
@@ -31,9 +51,11 @@ export async function GET(request: Request) {
 
   const roleById = new Map((grants ?? []).map((g) => [g.user_id, g.role as Role]));
   // Everyone holding access is listed first, even if they're outside the search
-  // page — otherwise revoking someone means hunting for them.
+  // page — otherwise revoking someone means hunting for them. Тільки на першій
+  // сторінці: на другій вони вже показані вище й не мають їхати ще раз.
   const staff = (grants ?? []).map((g) => g.user_id);
-  const missing = staff.filter((id) => !(profiles ?? []).some((p) => p.id === id));
+  const missing =
+    page === 0 ? staff.filter((id) => !(profiles ?? []).some((p) => p.id === id)) : [];
   const extra = missing.length
     ? (
         await admin
@@ -52,7 +74,16 @@ export async function GET(request: Request) {
     role: roleById.get(p.id) ?? null,
   }));
 
-  return NextResponse.json({ ok: true, users });
+  return NextResponse.json({
+    ok: true,
+    users,
+    total: count ?? users.length,
+    page,
+    pageSize: PAGE,
+    /* Чи є куди гортати — рахує сервер, бо тільки він знає, скільки рядків
+       справді лягло в сторінку після фільтра. */
+    more: (profiles ?? []).length === PAGE,
+  });
 }
 
 /** Grant or revoke access for one account. Full admins only. */

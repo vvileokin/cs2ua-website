@@ -3,6 +3,7 @@ import { randomInt } from "node:crypto";
 import { isAdmin } from "@/lib/admin-auth";
 import { logAdmin } from "@/lib/admin-audit";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { selectByIds } from "@/lib/db/chunked";
 
 /**
  * The draw.
@@ -100,23 +101,38 @@ export async function GET(request: Request) {
 
   const admin = createAdminClient();
 
-  /* Колонки доказу приходять із 0109, а PostgREST валить увесь select через
-     одну незнайому назву — і список заявок порожнів для ВСІХ розіграшів,
-     хоча доказ потрібен одному. Тому спершу з ними, а на відмову — без. */
-  const entriesFor = (columns: string) =>
+  const entriesFor = (columns: string, from: number, to: number) =>
     admin
       .from("giveaway_entries")
       .select(columns)
       .eq("giveaway_slug", slug)
-      .order("created_at");
+      .order("created_at")
+      .range(from, to);
 
-  const withProof = await entriesFor(
-    "user_id, confirmed, created_at, tickets, spent, proof_account, proof_path, proof_at",
-  );
-  const entriesRes = withProof.error
-    ? await entriesFor("user_id, confirmed, created_at, tickets, spent")
-    : withProof;
-  const entries = (entriesRes.data ?? []) as unknown as Entry[];
+  /* Сторінками, бо PostgREST віддає щонайбільше тисячу рядків і мовчить про
+     решту. У «МЕГА-розіграші» заявок тисяча сто п'ятдесят дві — сто
+     п'ятдесят дві людини просто не існували для панелі, і найгірше, що
+     список виглядав цілим. Той самий відступ, що й у `eligible` нижче, де
+     це враховано від початку. */
+  const PAGE = 1000;
+  const entries: Entry[] = [];
+  let columns =
+    "user_id, confirmed, created_at, tickets, spent, proof_account, proof_path, proof_at";
+  for (let from = 0; ; from += PAGE) {
+    let res = await entriesFor(columns, from, from + PAGE - 1);
+    if (res.error && columns.includes("proof_account")) {
+      /* Колонки доказу приходять із 0109, а PostgREST валить увесь select
+         через одну незнайому назву — і список заявок порожнів для ВСІХ
+         розіграшів, хоча доказ потрібен одному. Тому на відмову — без них,
+         і далі вже без них. */
+      columns = "user_id, confirmed, created_at, tickets, spent";
+      res = await entriesFor(columns, from, from + PAGE - 1);
+    }
+    if (res.error) break;
+    const page = (res.data ?? []) as unknown as Entry[];
+    entries.push(...page);
+    if (page.length < PAGE) break;
+  }
 
   const [{ data: winners }, { data: giveaway }] = await Promise.all([
     admin
@@ -137,10 +153,18 @@ export async function GET(request: Request) {
       ...(winners ?? []).map((w) => w.user_id as string),
     ]),
   ];
-  const { data: profiles } = ids.length
-    ? await admin.from("profiles").select("id, handle, avatar_url, points").in("id", ids)
-    : { data: [] };
-  const byId = new Map((profiles ?? []).map((p) => [p.id as string, p]));
+  /* Частинами: список із тисячі id не влазить у відповідь — див.
+     `selectByIds`. Доти панель показувала тисячу двісті однакових
+     «гравців» без аватарок, бо запит на профілі падав цілком. */
+  const { rows: profiles } = await selectByIds<{
+    id: string;
+    handle: string;
+    avatar_url: string | null;
+    points: number;
+  }>(ids, (slice) =>
+    admin.from("profiles").select("id, handle, avatar_url, points").in("id", slice),
+  );
+  const byId = new Map(profiles.map((p) => [p.id, p]));
 
   /* Скріни лежать у закритому бакеті, тож постійного посилання на них немає.
      Підписуємо всі разом, на годину: одна панель адміна — один перегляд, а
@@ -164,9 +188,9 @@ export async function GET(request: Request) {
     winnersCount: giveaway?.winners_count ?? 1,
     entries: entries.map((e) => ({
       userId: e.user_id,
-      handle: (byId.get(e.user_id)?.handle as string) || "гравець",
-      avatarUrl: (byId.get(e.user_id)?.avatar_url as string) || null,
-      points: (byId.get(e.user_id)?.points as number) ?? 0,
+      handle: byId.get(e.user_id)?.handle || "гравець",
+      avatarUrl: byId.get(e.user_id)?.avatar_url || null,
+      points: byId.get(e.user_id)?.points ?? 0,
       confirmed: e.confirmed,
       createdAt: e.created_at,
       tickets: e.tickets ?? 1,
@@ -177,7 +201,7 @@ export async function GET(request: Request) {
     })),
     winners: (winners ?? []).map((w) => ({
       userId: w.user_id,
-      handle: (byId.get(w.user_id as string)?.handle as string) || "гравець",
+      handle: byId.get(w.user_id as string)?.handle || "гравець",
       place: w.place,
     })),
   });

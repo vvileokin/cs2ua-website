@@ -2,6 +2,7 @@ import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchAllRows } from "@/lib/db/paginate";
+import { selectByIds } from "@/lib/db/chunked";
 import { rankByPoints, type LeaderRow } from "@/lib/data";
 import { exceptUnranked, unrankedIds } from "@/lib/db/unranked";
 
@@ -119,18 +120,22 @@ export async function getBountyLeaderboard(limit = 50): Promise<LeaderRow[]> {
     // Prefer the bounty stat columns, but if the migration that adds them isn't
     // applied yet, fall back so participants still show (just with zeroed stats)
     // instead of the whole board vanishing.
-    const full = await sb
-      .from("profiles")
-      .select("id, handle, avatar_url, bounty_points, bounty_correct, bounty_streak")
-      .in("id", ids);
+    /* Частинами: учасників буває більше, ніж влазить в один `in.(…)` —
+       адреса запиту вертається назад заголовком і рве відповідь. Див.
+       `selectByIds`. */
+    const full = await selectByIds<BountyRow>(ids, (slice) =>
+      sb
+        .from("profiles")
+        .select("id, handle, avatar_url, bounty_points, bounty_correct, bounty_streak")
+        .in("id", slice),
+    );
     const rows: BountyRow[] = full.error
-      ? ((
-          await sb
-            .from("profiles")
-            .select("id, handle, avatar_url, bounty_points")
-            .in("id", ids)
-        ).data ?? [])
-      : (full.data ?? []);
+      ? (
+          await selectByIds<BountyRow>(ids, (slice) =>
+            sb.from("profiles").select("id, handle, avatar_url, bounty_points").in("id", slice),
+          )
+        ).rows
+      : full.rows;
 
     // Everything here is bounty-only: points, correct answers (match predictions
     // + draft pairs) and a streak fed by BLAST match predictions alone.

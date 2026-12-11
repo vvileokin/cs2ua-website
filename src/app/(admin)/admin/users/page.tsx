@@ -25,6 +25,10 @@ function joinedLabel(iso: string): string {
 
 export default function UsersAdmin() {
   const [users, setUsers] = React.useState<User[]>([]);
+  const [total, setTotal] = React.useState(0);
+  const [page, setPage] = React.useState(0);
+  const [more, setMore] = React.useState(false);
+  const [paging, setPaging] = React.useState(false);
   const [q, setQ] = React.useState("");
   const [loading, setLoading] = React.useState(true);
   const [busyId, setBusyId] = React.useState<string | null>(null);
@@ -40,13 +44,24 @@ export default function UsersAdmin() {
     else alert(j?.error || "Не вдалося перерахувати стріки");
   }
 
-  const load = React.useCallback(async (search: string) => {
-    setLoading(true);
-    const res = await fetch(`/api/admin/users?q=${encodeURIComponent(search)}`).catch(() => null);
+  /* `next` дописує сторінку до списку, решта — заміняє. Пошук завжди
+     починає з нуля: дописати результати нового запиту до старих означало б
+     показати разом тих, хто шукався, і тих, хто шукався до них. */
+  const load = React.useCallback(async (search: string, next = 0) => {
+    if (next > 0) setPaging(true);
+    else setLoading(true);
+    const res = await fetch(
+      `/api/admin/users?q=${encodeURIComponent(search)}&page=${next}`,
+    ).catch(() => null);
     const j = await res?.json().catch(() => null);
     setLoading(false);
+    setPaging(false);
     if (j?.ok) {
-      setUsers(j.users as User[]);
+      const batch = j.users as User[];
+      setUsers((prev) => (next > 0 ? [...prev, ...batch] : batch));
+      setTotal(Number(j.total ?? batch.length));
+      setMore(j.more === true);
+      setPage(next);
       setError(null);
     } else {
       setError(
@@ -125,7 +140,14 @@ export default function UsersAdmin() {
       )}
 
       <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ink-muted">
-        Усі акаунти
+        Усі акаунти{" "}
+        {total > 0 && (
+          /* Скільки показано зі скількох. Раніше тут не було жодного числа, і
+             сотня рядків виглядала як весь сайт. */
+          <span className="tnum font-mono text-ink-subtle">
+            {formatInt(rest.length)} / {formatInt(total)}
+          </span>
+        )}
       </p>
       <Panel>
         {loading ? (
@@ -138,6 +160,17 @@ export default function UsersAdmin() {
           <UserTable users={rest} busyId={busyId} onRole={setRole} />
         )}
       </Panel>
+
+      {more && !loading && (
+        <button
+          onClick={() => void load(q, page + 1)}
+          disabled={paging}
+          className="mt-3 inline-flex h-10 items-center gap-2 rounded-lg border border-border-strong px-4 text-sm font-semibold text-ink transition-colors hover:bg-surface-2 disabled:opacity-60"
+        >
+          {paging && <Loader2 className="size-4 animate-spin" />}
+          Показати ще
+        </button>
+      )}
 
       <p className="mt-3 flex items-center gap-2 text-xs text-ink-subtle">
         <ShieldAlert className="size-3.5 text-warning" />
