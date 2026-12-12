@@ -1,11 +1,15 @@
 "use client";
 
 import * as React from "react";
+import Image from "next/image";
 import { Link } from "@/i18n/navigation";
 import { Avatar } from "@/components/ui/Avatar";
 import { BrandIcon } from "@/components/ui/BrandIcon";
 import { eventGem } from "@/lib/data";
-import { PRIZE_TOP, tierOf, type CardShape, type PickemTier } from "@/lib/major-pickem";
+import {
+  PRIZE_TOP, prizeFor, tierOf,
+  type CardShape, type PickemTier, type Prize,
+} from "@/lib/major-pickem";
 import type { BoardRow } from "@/lib/db/pickem";
 import { cn } from "@/lib/utils";
 
@@ -45,6 +49,7 @@ export function PickemBoard({
   caption,
   empty,
   shape,
+  prizes,
   topN = 10,
 }: {
   rows: BoardRow[];
@@ -52,6 +57,8 @@ export function PickemBoard({
   /** Коротке пояснення під заголовком: за що саме ця таблиця. */
   caption?: string;
   empty: string;
+  /** Виграні скіни: стадії, в десятці яких людина опинилася, за її id. */
+  prizes?: Record<string, number[]>;
   /** Форма картки — щоб показати рівень. Для підсумкової таблиці її немає:
    *  сума влучань за стадії різної форми в одну шкалу не зводиться. */
   shape?: CardShape;
@@ -61,7 +68,13 @@ export function PickemBoard({
   const [open, setOpen] = React.useState(false);
   /* Ріжемо за місцем, а не за позицією в масиві: при рівних очках місця
      повторюються, і зріз по індексу розірвав би таких людей навпіл. */
-  const shown = !topN || open ? rows : rows.filter((r) => r.rank <= topN);
+  /* Разом із десяткою показуємо всю чергу за скінами. Коли в перших рядках
+     стоїть адміністрація, десятий скін їде одинадцятому — і він має бути
+     видно разом із межею, а не за трьома крапками. */
+  const shown =
+    !topN || open
+      ? rows
+      : rows.filter((r) => r.rank <= topN || (r.prizeRank ?? Infinity) <= PRIZE_TOP);
   const hidden = rows.length - shown.length;
 
   return (
@@ -79,18 +92,34 @@ export function PickemBoard({
         <ol className="major-plate major-divide overflow-hidden rounded-[4px]">
           {shown.map((r, i) => {
             const tier = shape ? tierOf(r.hits, shape) : null;
-            const paid = r.rank <= PRIZE_TOP;
+            /* Не місце в таблиці, а місце в черзі за скіном: адміністрація
+               стоїть у таблиці нарівні з усіма, але роздачу веде сама, тож
+               скіна не забирає й нікого вниз не зсуває. */
+            const paid = (r.prizeRank ?? Infinity) <= PRIZE_TOP;
+            /* Скіни, які ця людина вже забрала. Порядок стадій — як вони
+               грались: `getStagePrizes` читає в'ю з `order=stage`. */
+            const won = (prizes?.[r.userId] ?? [])
+              .map((stage) => prizeFor(stage))
+              .filter((p): p is Prize => !!p);
             /* Межу малюємо лише тоді, коли по той бік від неї справді хтось
                стоїть: лінія «нижче призів» під останнім рядком обіцяє
                продовження, якого немає. */
-            const edge = paid && shown[i + 1] && shown[i + 1].rank > PRIZE_TOP;
+            const edge = r.prizeRank === PRIZE_TOP && !!shown[i + 1];
 
             return (
               <React.Fragment key={r.userId}>
                 <li>
                   <Link
                     href={`/major/card/${r.userId}`}
-                    className="flex items-center gap-3 px-3 py-2.5 transition-colors hover:bg-white/[0.04] sm:px-4"
+                    className={cn(
+                      "flex items-center gap-3 px-3 py-2.5 transition-colors hover:bg-white/[0.04] sm:px-4",
+                      /* Хто вже щось виграв — тому рядок підсвічений. Самі
+                         стволи праворуч помітні лише тоді, коли дивишся
+                         саме на них; заливка каже те саме здалеку, і
+                         читається вона однаково на будь-якому місці в
+                         таблиці, а не тільки в десятці. */
+                      won.length && "bg-[color-mix(in_oklch,var(--major-hot)_8%,transparent)]",
+                    )}
                   >
                   <span
                     className={cn(
@@ -104,6 +133,12 @@ export function PickemBoard({
                   <span className="min-w-0 flex-1 truncate text-sm font-bold text-ink">
                     {r.handle ?? "Без імені"}
                   </span>
+
+                  {/* Персонал іде рядком як усі, без підпису: те, що він
+                      поза призами, видно з самого рядка — у ньому немає
+                      скінів і номер не підсвічений, — а слова про це
+                      перетворювали таблицю на пояснення правил. */}
+                  {!r.staff && won.length > 0 && <WonSkins prizes={won} />}
 
                   {tier && <TierChip tier={tier} />}
 
@@ -164,6 +199,46 @@ export function PickemBoard({
         </ol>
       )}
     </section>
+  );
+}
+
+/**
+ * Що людина вже забрала — самими стволами.
+ *
+ * Назва скіна тут не поміститься й не потрібна: у таблиці на двісті рядків
+ * важить не «Glock-18 | Vogue», а те, що в цього щось є, а в сусіда немає.
+ * Хто саме що виграв, видно в «Призах» над таблицею — там стадія, назва,
+ * знос і ціна стоять поруч; підпис лишається в `title` для того, хто
+ * затримає курсор, і в `alt` для озвучування.
+ *
+ * Коробка однакова, ствол усередині — ні: ширину задає `scale`, та сама
+ * частка довжини справжньої зброї, що і в таблиці призів. Інакше пістолет,
+ * вписаний у свою коробку, виглядав би більшим за AWP.
+ */
+function WonSkins({ prizes }: { prizes: Prize[] }) {
+  return (
+    /* Вузько на телефоні навмисне: чотири стадії — це чотири коробки в
+       рядку, і кожні зайві десять пікселів тут з'їдаються з імені поруч. */
+    <span className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+      {prizes.map((p) => (
+        <span
+          key={String(p.key)}
+          title={`${p.label}: ${p.skin}`}
+          className="flex h-9 w-14 items-center justify-center sm:h-11 sm:w-24"
+        >
+          <span className="relative h-full" style={{ width: `${p.scale * 100}%` }}>
+            <Image
+              src={p.img}
+              alt={`${p.label}: ${p.skin}`}
+              fill
+              sizes="96px"
+              className="object-contain object-center"
+              style={{ filter: "saturate(1.35) brightness(1.12)" }}
+            />
+          </span>
+        </span>
+      ))}
+    </span>
   );
 }
 

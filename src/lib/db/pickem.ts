@@ -1,7 +1,9 @@
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import {
   shapeOf,
+  PRIZE_TOP,
   type CardShape,
   type PickRole,
   type PickemPicks,
@@ -57,8 +59,15 @@ export type PickemCard = {
 };
 
 export type BoardRow = {
-  /** Місце, яке порахувала база разом із тайбрейком. Саме за ним — призи. */
+  /** Місце, яке порахувала база разом із тайбрейком. */
   rank: number;
+  /**
+   * Місце в черзі за скіном — те саме, тільки персонал пропущено.
+   * `null` у самого персоналу: він у таблиці стоїть, а в черзі ні.
+   */
+  prizeRank: number | null;
+  /** Має доступ до адмінки, тобто сам веде цю роздачу. */
+  staff: boolean;
   userId: string;
   handle: string | null;
   avatarUrl: string | null;
@@ -379,32 +388,127 @@ export const getBoard = cache(async (limit = 100): Promise<BoardRow[]> => {
      зникла б цілком. Тому запасний варіант: той самий порядок без тайбрейка.
      Він гірший — рівні рядки стануть у довільному порядку, — але це краще за
      порожню таблицю, і живе рівно до моменту, коли міграцію виконають. */
-  const first = await q().order("rank");
+  const [first, staff] = await Promise.all([q().order("rank"), getStaffIds()]);
   const { data } = first.error
     ? await q().order("points", { ascending: false }).order("hits", { ascending: false })
     : first;
 
-  return (data ?? []).map((r, i) => ({ ...toRow(r), rank: (r.rank as number) ?? i + 1 }));
+  return withPrizeRank(
+    (data ?? []).map((r, i) => ({ ...toRow(r), rank: (r.rank as number) ?? i + 1 })),
+    staff,
+  );
 });
 
 /** Таблиця однієї стадії. Саме по ній видаються скіни за цю стадію. */
 export const getStageBoard = cache(
   async (stage: number, limit = 50): Promise<BoardRow[]> => {
     const sb = await createClient();
-    const { data } = await sb
-      .from("major_stage_board")
-      .select("rank, user_id, handle, avatar_url, points, hits")
-      .eq("stage", stage)
-      .order("rank")
-      .limit(limit);
+    const [{ data }, staff] = await Promise.all([
+      sb
+        .from("major_stage_board")
+        .select("rank, user_id, handle, avatar_url, points, hits")
+        .eq("stage", stage)
+        .order("rank")
+        .limit(limit),
+      getStaffIds(),
+    ]);
 
-    return (data ?? []).map(toRow);
+    return withPrizeRank((data ?? []).map(toRow), staff);
   },
 );
+
+/**
+ * Хто вже виграв скін і за яку стадію.
+ *
+ * Підсумкова таблиця шикує людей за сумою — і мовчить про те, що половина з
+ * тих, хто в ній стоїть, уже щось забрала. Стадія розігрується один раз, її
+ * десятка зафіксована назавжди, і людина, яка взяла AWP за першу стадію й
+ * провалила другу, стоїть у підсумку п'ятдесятою без жодного сліду тієї AWP.
+ *
+ * Звідси цей запит: ключ — користувач, значення — стадії, в десятці яких він
+ * опинився. Межа та сама `PRIZE_TOP`, що й на дошці, і береться вона з того
+ * самого в'ю з тим самим тайбрейком — другого правила про те, кому дістався
+ * скін, тут не заводиться.
+ */
+export const getStagePrizes = cache(async (): Promise<Record<string, number[]>> => {
+  const sb = await createClient();
+  const staff = await getStaffIds();
+  /* Беремо з запасом на весь персонал: якщо хтось із нього стоїть у десятці,
+     десятий скін їде одинадцятому, і його рядок має приїхати разом з усіма. */
+  const { data, error } = await sb
+    .from("major_stage_board")
+    .select("stage, user_id, rank")
+    .lte("rank", PRIZE_TOP + staff.size)
+    .order("stage")
+    .order("rank");
+
+  /* Помилка тут — це відсутність в'ю, а не відсутність переможців. Порожня
+     мапа лишає таблицю такою, якою вона була до скінів, замість п'ятисотки. */
+  if (error) return {};
+
+  const taken: Record<number, number> = {};
+  const out: Record<string, number[]> = {};
+  for (const r of data ?? []) {
+    const id = r.user_id as string;
+    if (staff.has(id)) continue;
+    const stage = r.stage as number;
+    if ((taken[stage] ?? 0) >= PRIZE_TOP) continue;
+    taken[stage] = (taken[stage] ?? 0) + 1;
+    (out[id] ??= []).push(stage);
+  }
+  return out;
+});
+
+/**
+ * Хто веде роздачу.
+ *
+ * Адміністрація складає ті самі картки, що й усі, і стоїть у тій самій
+ * таблиці — інакше в неї не було б жодної причини грати. Але скін із десятки
+ * вона не забирає: роздає його вона ж, і місце, зайняте нею, — це місце,
+ * якого хтось не дорахувався.
+ *
+ * Читається службовим ключем навмисне: `admin_users` закрита політикою, і
+ * список тих, хто має доступ до адмінки, не має залежати від того, хто
+ * дивиться на сторінку.
+ */
+/**
+ * Адміністрація без доступу до панелі.
+ *
+ * Частина команди веде канал, а не сайт, і рядка в `admin_users` не має. Доступ
+ * до адмінки й право на скін — різні речі, і щоб забрати друге, не треба
+ * видавати перше: вписати людину в `admin_users` заради виключення з розіграшу
+ * означало б дати їй ключі від усього сайту.
+ *
+ * Тому окремий список, і в ньому самі ідентифікатори: нік людина міняє, id —
+ * ні. Хто це, написано поруч.
+ */
+const EXTRA_STAFF = [
+  "a3dd56f7-8f14-4208-8c73-430da97e4441", // Олег
+];
+
+const getStaffIds = cache(async (): Promise<Set<string>> => {
+  const { data, error } = await createAdminClient().from("admin_users").select("user_id");
+  /* Помилка — це недоступна таблиця, а не порожній персонал. Порожня множина
+     лишає таблицю такою, якою вона була: краще зайвий рядок у черзі, ніж
+     п'ятисотка на сторінці, яку щойно відкрили подивитись на своє місце. */
+  if (error) return new Set(EXTRA_STAFF);
+  return new Set([...(data ?? []).map((r) => r.user_id as string), ...EXTRA_STAFF]);
+});
+
+/** Проставляє чергу за скіном рядкам, що вже стоять у порядку місць. */
+function withPrizeRank(rows: BoardRow[], staff: Set<string>): BoardRow[] {
+  let queue = 0;
+  return rows.map((r) => {
+    const isStaff = staff.has(r.userId);
+    return { ...r, staff: isStaff, prizeRank: isStaff ? null : (queue += 1) };
+  });
+}
 
 function toRow(r: Record<string, unknown>): BoardRow {
   return {
     rank: (r.rank as number) ?? 0,
+    prizeRank: null,
+    staff: false,
     userId: r.user_id as string,
     handle: (r.handle as string | null) ?? null,
     avatarUrl: (r.avatar_url as string | null) ?? null,

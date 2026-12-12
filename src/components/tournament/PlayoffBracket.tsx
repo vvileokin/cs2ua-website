@@ -4,7 +4,9 @@ import * as React from "react";
 import { Link } from "@/i18n/navigation";
 import { TeamLogo } from "@/components/ui/TeamLogo";
 import { getTeam, type Match } from "@/lib/data";
-import { playoffState, playoffBracket, type PlayoffCell } from "@/lib/playoff";
+import {
+  playoffState, playoffBracket, type PlayoffCell, type PlayoffRound,
+} from "@/lib/playoff";
 import { cn } from "@/lib/utils";
 
 /**
@@ -20,10 +22,20 @@ import { cn } from "@/lib/utils";
  * удвічі коротша, тож вони вирівняні по центру — так пара видно навпроти тих
  * двох, з яких вона складеться.
  */
-export function PlayoffBracket({ matches, slug }: { matches: Match[]; slug?: string }) {
+export function PlayoffBracket({
+  matches,
+  slug,
+  bracket: given,
+}: {
+  matches: Match[];
+  slug?: string;
+  /** Готова сітка, коли вона будується з матчів, а не лежить у коді за слаґом
+   *  (мейджор — `majorPlayoff`). Має перевагу над пошуком за слаґом. */
+  bracket?: PlayoffRound[];
+}) {
   /* Сітка береться за слаґом турніру: форма в усіх однакова, а ідентифікатори
      матчів — ні, і саме вони вирішують, що в якій клітинці стоїть. */
-  const bracket = React.useMemo(() => playoffBracket(slug), [slug]);
+  const bracket = React.useMemo(() => given ?? playoffBracket(slug), [given, slug]);
   const rounds = React.useMemo(() => playoffState(matches, bracket), [matches, bracket]);
 
   return (

@@ -28,6 +28,7 @@ import { EplMark } from "@/components/ui/EplMark";
 import { SwissBracket } from "@/components/tournament/SwissBracket";
 import { PlayoffBracket } from "@/components/tournament/PlayoffBracket";
 import { BracketPanel } from "@/components/tournament/BracketPanel";
+import { majorPlayoff, isPlayoffMatch } from "@/lib/playoff";
 import { MajorRoad } from "@/components/major/MajorRoad";
 import { EplSwissCard } from "@/components/tournament/EplSwissCard";
 import { TeamLogo } from "@/components/ui/TeamLogo";
@@ -94,8 +95,13 @@ export function TournamentView({
   const staged = majorStages.filter((st) =>
     matches.some((m) => new RegExp(String(st.stage)).test(m.stage ?? "")),
   );
-  const openMajorStage =
-    staged[staged.length - 1]?.stage ?? majorStages[0]?.stage;
+  /* Плейоф — окрема панель, і коли він почався, відкрита має бути саме вона:
+     швейцарка, з якої вийшли вісім команд, уже нічого не вирішує. Тому
+     стадії згортаються всі, щойно з'явився перший чвертьфінал. */
+  const majorPlayoffMatches = matches.filter(isPlayoffMatch);
+  const openMajorStage = majorPlayoffMatches.length
+    ? null
+    : staged[staged.length - 1]?.stage ?? majorStages[0]?.stage;
   const tabs: {
     id: Tab;
     label: string;
@@ -490,12 +496,19 @@ export function TournamentView({
                       </BracketPanel>
                     ))}
                   {/* Плейоф з'являється разом зі своїми матчами: порожня сітка
-                      на вісьмох за два тижні до неї — це обіцянка, а не дані. */}
-                  {matches.some((m) => /плей/i.test(m.stage ?? "")) && (
-                    <BracketPanel label="Плей-оф">
+                      на вісьмох за два тижні до неї — це обіцянка, а не дані.
+
+                      Матчі впізнаються за підписом стадії — «Чвертьфінал»,
+                      «Півфінал», «Фінал». Раніше тут стояло `/плей/`, тобто
+                      шукалося слово «плейоф» у підписі матчу; жоден матч
+                      мейджора так не підписаний, і панель не з'являлася
+                      взагалі — сітка турніру обривалася на третій стадії,
+                      хоча чвертьфінали вже дограні. */}
+                  {majorPlayoffMatches.length > 0 && (
+                    <BracketPanel label="Плей-оф" defaultOpen>
                       <PlayoffBracket
-                        matches={matches.filter((m) => /плей/i.test(m.stage ?? ""))}
-                        slug={t.slug}
+                        matches={majorPlayoffMatches}
+                        bracket={majorPlayoff(majorPlayoffMatches)}
                       />
                     </BracketPanel>
                   )}

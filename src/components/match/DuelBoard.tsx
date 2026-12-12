@@ -152,7 +152,12 @@ export function DuelBoard({ match }: { match: Match }) {
             Увійти, щоб кинути виклик
           </Link>
         ) : !open ? (
-          <p className="py-1 text-xs text-white/45">Матч почався — нові виклики закрито.</p>
+          /* Матч почався — кидати виклики вже нема куди, і форма зникає сама.
+             Рядка про це немає навмисне: над дошкою стоїть час матчу, під нею
+             — виклики, які ще живі, і вузька смужка сірого тексту між ними
+             переказувала те, що й так видно. Коли своїх викликів немає, а
+             чужих теж, порожня панель — це вся відповідь. */
+          null
         ) : (
           <>
             {/* Side first, then stake. Picking a number before deciding who you
@@ -296,10 +301,10 @@ export function DuelBoard({ match }: { match: Match }) {
 
         {/* Open challenges from other people, which is the board proper. */}
         {board.length > 0 && (
+          /* Без підпису над списком. Рядок із аватаркою, ставкою і кнопкою
+             «Взяти» не можна прочитати як щось інше, ніж чужий виклик, — а
+             дрібна капітель над ним з'їдала рядок на переказ очевидного. */
           <div className="space-y-1.5 pt-1">
-            <p className="text-[0.6875rem] font-bold uppercase tracking-wide text-white/40">
-              Відкриті виклики
-            </p>
             {board.map((d) => {
               const backed = d.side === "a" ? a : b;
               const against = d.side === "a" ? b : a;

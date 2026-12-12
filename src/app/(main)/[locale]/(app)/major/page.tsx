@@ -16,7 +16,7 @@ import { getChampionTally, getMyChampionVote } from "@/lib/db/champion";
 import { findTeam } from "@/lib/data";
 import {
   getStages, getMyCards, getBoard, getDistribution, getSpread,
-  getStageRound,
+  getStageRound, getStagePrizes,
   isOpen, isReady, hasStarted, shapeFor, currentStage, isSignedIn,
 } from "@/lib/db/pickem";
 import { cn, plural } from "@/lib/utils";
@@ -36,11 +36,12 @@ export default async function MajorPickemPage({
 }: {
   searchParams: Promise<{ stage?: string }>;
 }) {
-  const [{ stage: wanted }, stages, cards, board, tally, myVote] = await Promise.all([
+  const [{ stage: wanted }, stages, cards, board, prizes, tally, myVote] = await Promise.all([
     searchParams, getStages(), getMyCards(),
     /* Уся таблиця, а не перші п'ятдесят: видно з неї однаково десятку, а
        решта лежить за трьома крапками — і «решта» має означати решту. */
     getBoard(500),
+    getStagePrizes(),
     getChampionTally(), getMyChampionVote(),
   ]);
   const signedIn = await isSignedIn();
@@ -243,6 +244,7 @@ export default async function MajorPickemPage({
 
       <PickemBoard
         rows={board}
+        prizes={prizes}
         title="Підсумкова таблиця"
         caption={
           board.length
