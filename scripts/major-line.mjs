@@ -50,7 +50,7 @@ const j = async (q) => (await fetch(API + q, { headers: H })).json();
 /** Пари без лінії — те, заради чого все це. Формат важить: у BO3 та сама
     перевага по карті дає більшу перевагу в серії. */
 const WANT = [
-  ["onewin", "furia", "BO3"],
+  ["g2", "onewin", "BO3"],
 ];
 /** Чужа лінія на них, якщо є. Перемагає модель: ринок знає більше. */
 const FOREIGN = {};
@@ -66,7 +66,7 @@ const FOREIGN = {};
  *  Другого півфіналу, 1win — FURIA, немає ні в кого: HLTV прямо пише «no
  *  odds for this match». Він у `WANT`. */
 const EXTRA = {
-  "g2-vs-natus-sf": [2.67, 1.47],
+  "natus-vs-furia-gf": [2.45, 1.55],
 };
 
 /* Тури, чию лінію порахував цей самий скрипт, а не виставив букмекер.
@@ -89,6 +89,7 @@ const MODEL_PRICED = [
   "q-major-s3r4-nemiga", "q-major-s3r4-onewin",
   "q-major-qf-vitality",
   "q-major-sf-onewin",
+  "q-major-3rd-g2",
 ];
 
 const proj = await j("major_projection?select=slug,vrs");
@@ -121,11 +122,20 @@ const devig = ([oa, ob]) => (1 / oa) / (1 / oa + 1 / ob);
    зводиться назад до карти — функція монотонна, тож ділення відрізка
    знаходить корінь без жодної алгебри. */
 const bo3 = (q) => q * q * (3 - 2 * q);
-const unBo3 = (p) => {
+/* BO5 тією самою логікою: три перемоги раніше за три поразки, тобто
+   p³ + 3p³q + 6p³q² — рівно ті рахунки, на які приймаються ставки
+   (3:0, 3:1, 3:2). Довша серія тисне сильніше: 60% по карті це 68% у BO3 і
+   вже 68.3%… ні, 70.0% у BO5 — і саме тому формат не можна вгадувати. */
+const bo5 = (q) => { const r = 1 - q; return q ** 3 * (1 + 3 * r + 6 * r * r); };
+const series = { 1: (q) => q, 3: bo3, 5: bo5 };
+/** Назад від серії до карти. Функція монотонна, тож ділення відрізка
+ *  знаходить корінь без жодної алгебри. */
+const unSeries = (p, bo) => {
+  const f = series[bo];
   let lo = 0, hi = 1;
   for (let i = 0; i < 60; i++) {
     const mid = (lo + hi) / 2;
-    if (bo3(mid) < p) lo = mid; else hi = mid;
+    if (f(mid) < p) lo = mid; else hi = mid;
   }
   return (lo + hi) / 2;
 };
@@ -134,13 +144,15 @@ const obs = [];
 const add = (m, oa, ob) => {
   if (!oa || !ob) return;
   if (!PTS.has(m.team_a) || !PTS.has(m.team_b)) return;
-  const series = devig([oa, ob]);
+  const p = devig([oa, ob]);
+  const bo = m.format === "BO5" ? 5 : m.format === "BO3" ? 3 : 1;
   obs.push({
     id: m.id, team_a: m.team_a, team_b: m.team_b, o: [oa, ob],
-    bo: m.format === "BO3" ? 3 : 1,
-    series,
-    /* Саме по цьому підганяються сили. */
-    market: m.format === "BO3" ? unBo3(series) : series,
+    bo,
+    series: p,
+    /* Саме по цьому підганяються сили: усе зводиться до однієї карти,
+       інакше BO1, BO3 і BO5 говорили б різними одиницями. */
+    market: unSeries(p, bo),
   });
 };
 let skipped = 0;
@@ -254,10 +266,10 @@ console.log(`похибка: рейтинг ${rms((m) => p1(m.team_a, m.team_b, 
 console.log("звірка на відомих   сили → ринок BetKing");
 for (const m of obs) {
   const map = pBT(m.team_a, m.team_b);
-  const p = m.bo === 3 ? bo3(map) : map;
+  const p = series[m.bo](map);
   const back = [price(p), price(1 - p)];
   console.log(
-    `  ${m.id.padEnd(26)} ${m.bo === 3 ? "BO3" : "BO1"}  ${(p * 100).toFixed(1)}% / ${(m.series * 100).toFixed(1)}%` +
+    `  ${m.id.padEnd(26)} BO${m.bo}  ${(p * 100).toFixed(1)}% / ${(m.series * 100).toFixed(1)}%` +
     `   ${back[0].toFixed(2)} ${back[1].toFixed(2)}  (у них ${m.o[0].toFixed(2)} ${m.o[1].toFixed(2)})`,
   );
 }
@@ -269,13 +281,14 @@ for (const [a, b, format] of WANT) {
   /* Чужа лінія, якщо є, інакше сили, інакше голий рейтинг. */
   const known = teams.includes(a) && teams.includes(b);
   const map = known ? pBT(a, b) : p1(a, b, K);
-  const p = f ? devig(f) : format === "BO3" ? bo3(map) : map;
+  const bo = format === "BO5" ? 5 : format === "BO3" ? 3 : 1;
+  const p = f ? devig(f) : series[bo](map);
   const oa = Math.round(price(p) * 100) / 100;
   const ob = Math.round(price(1 - p) * 100) / 100;
   console.log(
     `  "${a}-vs-${b}": [${oa.toFixed(2)}, ${ob.toFixed(2)}],` +
     `   ${format}  ${a} ${(p * 100).toFixed(1)}%` +
-    (format === "BO3" ? ` (по карті ${(map * 100).toFixed(1)}%)` : "") + "  " +
+    (bo > 1 ? ` (по карті ${(map * 100).toFixed(1)}%)` : "") + "  " +
     (f
       ? `з чужої лінії ${f[0].toFixed(2)} ${f[1].toFixed(2)}`
       : known

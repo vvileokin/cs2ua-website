@@ -91,6 +91,26 @@ function scoreCard(picks, actual, kind) {
   return { points, hits };
 }
 
+/**
+ * Пошта акаунта.
+ *
+ * Потрібна тільки тим, у кого телеграма немає: написати їм інакше нема як.
+ * Лежить вона в `auth.users`, куди PostgREST не ходить, тож береться
+ * адмінським API. У тих, хто заходив через Telegram, пошта синтетична
+ * (`tg-…@users.cs2ua.com`) — вона нічого не варта, і скрипт каже це прямо,
+ * замість видати адресу, яка нікуди не доставить.
+ */
+async function email(userId) {
+  const r = await fetch(`${SB}/auth/v1/admin/users/${userId}`, {
+    headers: { apikey: KEY, Authorization: `Bearer ${KEY}` },
+  });
+  if (!r.ok) return null;
+  const u = await r.json().catch(() => ({}));
+  const at = u.email ?? null;
+  if (!at) return null;
+  return /@users\.cs2ua\.com$/.test(at) ? `${at} — службова, не справжня` : at;
+}
+
 /** Поточний @нік за числовим id. Бот бачить усіх, хто прив'язав телеграм. */
 async function telegram(tgId) {
   if (!tgId) return { state: "немає прив'язки" };
@@ -247,7 +267,8 @@ async function printTop(board, prize) {
       ? `${u.at}${u.name && u.name !== row.handle ? ` (${u.name})` : ""}`
       : u.name
         ? `${u.name} — юзернейма немає, писати за id ${p.telegram_id}`
-        : u.state;
+        : /* Без телеграма лишається пошта — єдиний спосіб достукатись. */
+          `${u.state} · ${(await email(row.user_id)) ?? "пошти теж немає"}`;
     console.log(
       `  ${String(place).padStart(2)}. ${(row.handle ?? "Без імені").padEnd(22)}` +
         ` ${String(row.points).padStart(4)} очок ${String(row.hits).padStart(2)}/${PICKS.swiss}  ${tail}`,

@@ -357,7 +357,14 @@ export function QuestionCard({
             // of the card leaves ~40px for the label, so "2:1 / 1:2" came out
             // as "2:1…" — the option couldn't say what it was. Stacked, each
             // one gets the full width and the crests stay full size.
-            question.options.length > 2 ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-2",
+            // Чотири варіанти — це два на два, а не три плюс один: сирітка в
+            // другому рядку читається як окремий, важливіший пункт, хоча
+            // «0 : 2» рівно такий самий варіант, як решта.
+            question.options.length === 4
+              ? "grid-cols-1 sm:grid-cols-2"
+              : question.options.length > 2
+                ? "grid-cols-1 sm:grid-cols-3"
+                : "grid-cols-2",
           )}
         >
           {question.options.map((opt) => {
