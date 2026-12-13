@@ -151,6 +151,27 @@ const matches = await all(
 
 /* --- Перевірка 1: підсумок стадії проти матчів ---------------------------- */
 function outcomesFromMatches(stage) {
+  /* У плей-офі підсумок це не запис, а місце в сітці. Та сама логіка, що в
+     `major-score-playoff.mjs`, і навмисно переписана тут заново: перевірка,
+     яка кличе той самий код, що й нарахування, перевіряє тільки себе. */
+  if (stage.kind === "playoff") {
+    const won = (m) => (m.score_a > m.score_b ? m.team_a : m.team_b);
+    const lost = (m) => (m.score_a > m.score_b ? m.team_b : m.team_a);
+    const of = (re) => matches.filter(
+      (m) => re.test((m.stage ?? "").trim()) && m.status === "finished" && m.score_a !== m.score_b);
+    const gf = of(/^фінал$/i);
+    const out = {};
+    if (gf.length === 1) {
+      out[won(gf[0])] = "champ";
+      out[lost(gf[0])] = "final";
+    }
+    for (const m of of(/^пів/i)) out[lost(m)] = "semi";
+    for (const m of of(/чверть/i)) out[lost(m)] = "qf";
+    /* Матч за третє місце свідомо не читається: обидва його учасники вже
+       мають роль `semi`, і будь-яка реакція на нього була б помилкою. */
+    return Object.fromEntries(stage.teams.map((t) => [t, out[t] ?? null]));
+  }
+
   const rec = new Map();
   const seen = (t) => {
     if (!rec.has(t)) rec.set(t, { w: 0, l: 0 });
@@ -196,8 +217,21 @@ async function stageReport(stage) {
     if (mine.points !== c.points || mine.hits !== c.hits) badScore += 1;
   }
 
+  /* Дошка зшиває картку з профілем звичайним join, тож картка гравця, чийого
+     профілю в базі немає, у таблицю просто не потрапляє — і далі все, що
+     нижче неї, їде на місце вгору. Якщо цього не знати, різниця читається як
+     сотня зламаних місць замість однієї зниклої картки. Тому такі картки
+     рахуються окремо й у порівняння місць не йдуть. */
+  const ids = [...new Set(cards.map((c) => c.user_id))];
+  const known = new Set();
+  for (let i = 0; i < ids.length; i += 100) {
+    const got = await q(`profiles?select=id&id=in.(${ids.slice(i, i + 100).join(",")})`);
+    for (const g of got) known.add(g.id);
+  }
+  const ghosts = cards.filter((c) => !known.has(c.user_id));
+
   /* Свій тайбрейк проти в'юшного: очки → влучання → час збереження → id. */
-  const sorted = cards.slice().sort((a, b) =>
+  const sorted = cards.filter((c) => known.has(c.user_id)).sort((a, b) =>
     b.points - a.points ||
     b.hits - a.hits ||
     a.updated_at.localeCompare(b.updated_at) ||
@@ -207,7 +241,7 @@ async function stageReport(stage) {
     if (board[i]?.user_id !== sorted[i].user_id || board[i]?.rank !== i + 1) badRank += 1;
   }
 
-  return { cards, board, badOutcome, badScore, badShape, badRank };
+  return { cards, board, badOutcome, badScore, badShape, badRank, ghosts };
 }
 
 function checks(label, r) {
@@ -217,6 +251,10 @@ function checks(label, r) {
     `  форма карток:             ${r.badShape} розбіжностей`,
     `  очки й влучання:          ${r.badScore} розбіжностей`,
     `  місця проти тайбрейка:    ${r.badRank} розбіжностей`,
+    ...(r.ghosts.length
+      ? [`  карток без профілю:       ${r.ghosts.length} — у таблицю не потрапляють: ` +
+         r.ghosts.map((c) => `${c.user_id} (${c.points}/${c.hits})`).join(", ")]
+      : []),
   ];
   const ok = !r.badOutcome.length && !r.badShape && !r.badScore && !r.badRank;
   console.log(`\n${label} · карток ${r.cards.length}`);
@@ -245,7 +283,7 @@ function edge(all) {
   );
 }
 
-async function printTop(board, prize) {
+async function printTop(board, prize, picks) {
   const queue = board.filter((r) => !staff.has(r.user_id)).slice(0, TOP);
   const skipped = board.slice(0, queue.length).filter((r) => staff.has(r.user_id));
   const ids = queue.map((r) => r.user_id);
@@ -271,7 +309,7 @@ async function printTop(board, prize) {
           `${u.state} · ${(await email(row.user_id)) ?? "пошти теж немає"}`;
     console.log(
       `  ${String(place).padStart(2)}. ${(row.handle ?? "Без імені").padEnd(22)}` +
-        ` ${String(row.points).padStart(4)} очок ${String(row.hits).padStart(2)}/${PICKS.swiss}  ${tail}`,
+        ` ${String(row.points).padStart(4)} очок ${String(row.hits).padStart(2)}/${picks}  ${tail}`,
     );
   }
 }
@@ -285,14 +323,47 @@ for (const stage of stages) {
   const r = await stageReport(stage);
   allOk = checks(`=== ${stage.title}`, r) && allOk;
   edge(r.board);
-  await printTop(r.board, SKIN[stage.stage] ?? "—");
+  await printTop(r.board, SKIN[stage.stage] ?? "—", PICKS[stage.kind]);
 }
 
 if (FINAL) {
   const board = await all("major_pickem_board?select=rank,user_id,handle,points,hits,stages&order=rank");
   console.log(`\n=== Підсумкова таблиця · рядків ${board.length}`);
-  console.log("  (перевірки стадій — вище; підсумок це їхня сума)");
-  await printTop(board, SKIN.final);
+
+  /* Підсумок — сума зарахованих стадій, і це твердження теж перевіряється.
+     В'юшка складає сама; якщо вона десь загубить або подвоїть картку, у
+     таблиці це виглядатиме як просто трохи інше число. */
+  const scored = stages.filter((st) => st.scored_at);
+  const cards = await all(
+    `major_pickem?select=user_id,stage,points,hits&scored_at=not.is.null` +
+      `&stage=in.(${scored.map((st) => st.stage).join(",")})`);
+  const sum = new Map();
+  for (const c of cards) {
+    const v = sum.get(c.user_id) ?? { p: 0, h: 0, n: 0 };
+    v.p += c.points ?? 0; v.h += c.hits ?? 0; v.n += 1;
+    sum.set(c.user_id, v);
+  }
+  let badSum = 0;
+  for (const r of board) {
+    const v = sum.get(r.user_id);
+    if (!v || v.p !== r.points || v.h !== r.hits || v.n !== (r.stages ?? v.n)) badSum += 1;
+  }
+  /* Своє впорядкування — тим самим тайбрейком, що в 0096. Часу збереження в
+     підсумковій в'юшці немає, тож перевіряється те, що є: очки й влучання
+     мусять спадати. */
+  let badOrder = 0;
+  for (let i = 1; i < board.length; i += 1) {
+    const a = board[i - 1], b = board[i];
+    if (b.points > a.points || (b.points === a.points && b.hits > a.hits)) badOrder += 1;
+    if (b.rank !== i + 1) badOrder += 1;
+  }
+  console.log(`  сума проти карток:        ${badSum} розбіжностей`);
+  console.log(`  порядок у таблиці:        ${badOrder} розбіжностей`);
+  console.log(`  ${!badSum && !badOrder ? "усе сходиться" : "Є РОЗБІЖНОСТІ — список видавати не можна"}`);
+  if (badSum || badOrder) allOk = false;
+  edge(board);
+  const picks = scored.reduce((n, st) => n + PICKS[st.kind], 0);
+  await printTop(board, SKIN.final, picks);
 }
 
 console.log(`\n${allOk ? "Перевірки пройдено." : "УВАГА: є розбіжності."}`);
