@@ -8,7 +8,7 @@ import { BrandIcon } from "@/components/ui/BrandIcon";
 import { eventGem } from "@/lib/data";
 import {
   PRIZE_TOP, prizeFor, tierOf,
-  type CardShape, type PickemTier, type Prize,
+  type CardShape, type PickemTier, type Prize, type PrizeKey,
 } from "@/lib/major-pickem";
 import type { BoardRow } from "@/lib/db/pickem";
 import { cn } from "@/lib/utils";
@@ -58,7 +58,7 @@ export function PickemBoard({
   caption?: string;
   empty: string;
   /** Виграні скіни: стадії, в десятці яких людина опинилася, за її id. */
-  prizes?: Record<string, number[]>;
+  prizes?: Record<string, PrizeKey[]>;
   /** Форма картки — щоб показати рівень. Для підсумкової таблиці її немає:
    *  сума влучань за стадії різної форми в одну шкалу не зводиться. */
   shape?: CardShape;

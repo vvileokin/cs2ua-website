@@ -7,6 +7,7 @@ import {
   type CardShape,
   type PickRole,
   type PickemPicks,
+  type PrizeKey,
   type StageKind,
   type StageOutcome,
 } from "@/lib/major-pickem";
@@ -430,9 +431,9 @@ export const getStageBoard = cache(
  * самого в'ю з тим самим тайбрейком — другого правила про те, кому дістався
  * скін, тут не заводиться.
  */
-export const getStagePrizes = cache(async (): Promise<Record<string, number[]>> => {
+export const getStagePrizes = cache(async (): Promise<Record<string, PrizeKey[]>> => {
   const sb = await createClient();
-  const staff = await getStaffIds();
+  const [staff, stages] = await Promise.all([getStaffIds(), getStages()]);
   /* Беремо з запасом на весь персонал: якщо хтось із нього стоїть у десятці,
      десятий скін їде одинадцятому, і його рядок має приїхати разом з усіма. */
   const { data, error } = await sb
@@ -447,7 +448,7 @@ export const getStagePrizes = cache(async (): Promise<Record<string, number[]>> 
   if (error) return {};
 
   const taken: Record<number, number> = {};
-  const out: Record<string, number[]> = {};
+  const out: Record<string, PrizeKey[]> = {};
   for (const r of data ?? []) {
     const id = r.user_id as string;
     if (staff.has(id)) continue;
@@ -456,6 +457,36 @@ export const getStagePrizes = cache(async (): Promise<Record<string, number[]>> 
     taken[stage] = (taken[stage] ?? 0) + 1;
     (out[id] ??= []).push(stage);
   }
+
+  /* Підсумковий скін стоїть в одному ряду з рештою, але дістається з іншої
+     таблиці — і не завжди.
+
+     Стадія закінчується назавжди: її десятка зафіксована тієї миті, коли
+     стадію зараховано, і далі не змінюється. Підсумок — ні: доки лишається
+     хоч одна незіграна стадія, перша десятка суми це просто той, хто веде
+     зараз, а не той, хто візьме AK. Намалювати йому автомат біля імені
+     означало б пообіцяти приз, якого ще ніхто не виграв, — і забрати його
+     наступного вівторка.
+
+     Тому умова одна: всі стадії зараховані. Тоді сума більше не зміниться,
+     і підсумок справді підсумок. */
+  const over = stages.length > 0 && stages.every((st) => st.scoredAt);
+  if (over) {
+    const { data: final } = await sb
+      .from("major_pickem_board")
+      .select("user_id, rank")
+      .lte("rank", PRIZE_TOP + staff.size)
+      .order("rank");
+    let given = 0;
+    for (const r of final ?? []) {
+      const id = r.user_id as string;
+      if (staff.has(id)) continue;
+      if (given >= PRIZE_TOP) break;
+      given += 1;
+      (out[id] ??= []).push("final");
+    }
+  }
+
   return out;
 });
 

@@ -165,9 +165,11 @@ export function specOf(role: PickRole): RoleSpec | null {
 /** Скільки місць нагороджується в кожній роздачі. */
 export const PRIZE_TOP = 10;
 
+/** Номер стадії або `"final"` — підсумковий залік за всі чотири. */
+export type PrizeKey = number | "final";
+
 export type Prize = {
-  /** Номер стадії або `"final"` — підсумковий залік за всі чотири. */
-  key: number | "final";
+  key: PrizeKey;
   label: string;
   /** Назва скіна так, як вона виглядає в інвентарі. */
   skin: string;
