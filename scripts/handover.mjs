@@ -46,6 +46,9 @@ const ENV = Object.fromEntries(
 const SB = ENV.NEXT_PUBLIC_SUPABASE_URL;
 const KEY = ENV.SUPABASE_SERVICE_ROLE_KEY;
 const BOT = ENV.TELEGRAM_BOT_TOKEN ?? ENV.BOT_TOKEN ?? ENV.NEXT_PUBLIC_TELEGRAM_BOT_TOKEN;
+/* Канал потрібен не для розсилки, а як другий спосіб спитати Telegram про
+   нік — див. `telegram()`. */
+const CHANNEL = ENV.TELEGRAM_CHANNEL_ID;
 
 const GIVEAWAYS = ["mega-major-singapore-2026", "betking-major-2026"];
 /** Скільки місць нагороджується в пікемах. Дзеркалить `PRIZE_TOP`. */
@@ -62,8 +65,30 @@ const PICKS = { swiss: 10, playoff: 4 };
 /** Дзеркалить `EXTRA_STAFF` у `src/lib/db/pickem.ts`. */
 const EXTRA_STAFF = ["a3dd56f7-8f14-4208-8c73-430da97e4441"];
 
+/**
+ * Запит, який переживає обрив.
+ *
+ * Список складається з сотень дрібних запитів до двох чужих серверів, і
+ * один таймаут посеред нього вбивав увесь прогін — а оскільки звіт
+ * пишеться в stdout, на диску лишався обрізаний список, що виглядає як
+ * цілий. Три спроби з паузою коштують нічого й знімають саме цей клас
+ * помилок; те, що не минає за три спроби, має впасти голосно.
+ */
+async function net(url, init) {
+  let last;
+  for (let i = 0; i < 3; i += 1) {
+    try {
+      return await fetch(url, init);
+    } catch (e) {
+      last = e;
+      await new Promise((r) => setTimeout(r, 400 * (i + 1)));
+    }
+  }
+  throw last;
+}
+
 const q = async (path) => {
-  const r = await fetch(`${SB}/rest/v1/${path}`, {
+  const r = await net(`${SB}/rest/v1/${path}`, {
     headers: { apikey: KEY, Authorization: `Bearer ${KEY}` },
   });
   if (!r.ok) throw new Error(`${path}: ${r.status} ${await r.text()}`);
@@ -93,7 +118,7 @@ async function byIds(table, columns, ids) {
 }
 
 async function email(userId) {
-  const r = await fetch(`${SB}/auth/v1/admin/users/${userId}`, {
+  const r = await net(`${SB}/auth/v1/admin/users/${userId}`, {
     headers: { apikey: KEY, Authorization: `Bearer ${KEY}` },
   });
   if (!r.ok) return "пошту прочитати не вдалося";
@@ -103,16 +128,59 @@ async function email(userId) {
   return /@users\.cs2ua\.com$/.test(at) ? `${at} (службова, не справжня)` : at;
 }
 
-async function telegram(tgId) {
+/**
+ * Поточний @нік за числовим id — трьома шляхами, бо один не бере всіх.
+ *
+ * 1. `getChat`. Працює для того, хто хоч раз написав боту. Хто прив'язав
+ *    телеграм кнопкою на сайті, але боту не писав, для `getChat` не існує
+ *    зовсім — відповідь «chat not found», ніби акаунта немає.
+ *
+ * 2. `getChatMember` на каналі. Той самий Telegram, але питання інше: не
+ *    «відкрий мені чат», а «це наш підписник?». На нього він відповідає
+ *    повним об'єктом користувача з поточним ніком — і для підписників
+ *    каналу це спрацьовує там, де перший шлях мовчить. Саме так знайшовся
+ *    переможець МЕГА-розіграшу, якого інакше не було як знайти.
+ *
+ * 3. Те, що лежить у нас. При вході через телеграм нік потрапляє в
+ *    `user_metadata.user_name` акаунта. Це знімок на мить входу: людина
+ *    могла змінити нік відтоді, тому він останній у черзі й позначається
+ *    як збережений, а не живий.
+ */
+async function telegram(tgId, userId) {
   if (!tgId) return "телеграма немає";
   if (!BOT) return "немає токена бота";
-  const r = await fetch(`https://api.telegram.org/bot${BOT}/getChat?chat_id=${tgId}`);
-  const d = await r.json().catch(() => ({}));
-  if (!d.ok) return `Telegram: ${d.description ?? r.status} (id ${tgId})`;
-  const c = d.result ?? {};
-  if (c.username) return `@${c.username}`;
-  const name = [c.first_name, c.last_name].filter(Boolean).join(" ");
-  return name ? `${name} — ніка немає, писати за id ${tgId}` : `ніка й імені немає, id ${tgId}`;
+
+  const call = async (m, params) => {
+    const r = await net(`https://api.telegram.org/bot${BOT}/${m}?${new URLSearchParams(params)}`);
+    return r.json().catch(() => ({}));
+  };
+
+  const chat = await call("getChat", { chat_id: tgId });
+  if (chat.ok && chat.result?.username) return `@${chat.result.username}`;
+
+  if (CHANNEL) {
+    const member = await call("getChatMember", { chat_id: CHANNEL, user_id: tgId });
+    const u = member.ok ? member.result?.user : null;
+    if (u?.username) {
+      return `@${u.username}` + (chat.ok ? "" : " (бот його чат не бачить — тільки написати першим)");
+    }
+  }
+
+  if (userId) {
+    const r = await net(`${SB}/auth/v1/admin/users/${userId}`, {
+      headers: { apikey: KEY, Authorization: `Bearer ${KEY}` },
+    });
+    const saved = r.ok ? (await r.json().catch(() => ({}))).user_metadata?.user_name : null;
+    if (saved) return `@${saved} (нік збережений при вході, не живий)`;
+  }
+
+  const name = [chat.result?.first_name, chat.result?.last_name].filter(Boolean).join(" ");
+  if (chat.ok) {
+    return name
+      ? `${name} — ніка немає, писати ботом за id ${tgId}`
+      : `ніка й імені немає, id ${tgId}`;
+  }
+  return `ніка немає й чат закритий — id ${tgId}`;
 }
 
 const staff = new Set([
@@ -124,7 +192,7 @@ const staff = new Set([
 async function contact(userId, profile) {
   return {
     handle: profile?.handle ?? null,
-    tg: await telegram(profile?.telegram_id),
+    tg: await telegram(profile?.telegram_id, userId),
     mail: await email(userId),
   };
 }
